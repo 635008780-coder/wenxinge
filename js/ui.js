@@ -82,7 +82,7 @@ export function createUI(E, stage) {
   const FACES = { dadian: 1, xiang: 1, xing: 1, mazu: 1 };
   function personScene(k) { faceKey = k; face = 'def'; }
   function noPerson() { faceKey = null; face = null; }
-  function setFace(f) { if (!faceKey || !FACES[faceKey] || face === f) return; face = f; E.setImage(`img/${faceKey}_${f}.jpg${faceKey === 'mazu' && f === 'def' ? '?r6' : ''}`, .35); }
+  function setFace(f) { if (!faceKey || !FACES[faceKey] || face === f) return; face = f; E.setImage(`img/${faceKey}_${f}.jpg${faceKey === 'mazu' && f === 'def' ? '?r6' : f !== 'def' && faceKey !== 'mazu' ? '?r11' : ''}`, .35); }
 
   // ── 对话 ──
   let typer = 0, sayN = 0;
