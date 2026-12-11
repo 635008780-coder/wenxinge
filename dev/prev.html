@@ -1,0 +1,24 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#222}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '../lib/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from '../lib/jsm/loaders/DRACOLoader.js';
+const names = new URLSearchParams(location.search).get('m').split(',');
+const R = new THREE.WebGLRenderer({antialias:true}); R.setSize(names.length*240, 720); document.body.appendChild(R.domElement);
+R.setScissorTest(true);
+const dl = new DRACOLoader(); dl.setDecoderPath('../lib/draco/'); const L = new GLTFLoader(); L.setDRACOLoader(dl);
+const scenes = [];
+for (const n of names) {
+  const g = await L.loadAsync('../glb/' + n + '.glb');
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x333333);
+  s.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(1, 2, 3); s.add(d);
+  s.add(g.scene); s.add(new THREE.AxesHelper(.6)); scenes.push(s);
+}
+const views = [[0,0,2.2],[2.2,0,0],[0,2.2,0.01]];
+scenes.forEach((s, i) => views.forEach((v, j) => {
+  const c = new THREE.PerspectiveCamera(35, 1, .01, 20); c.position.set(...v); c.lookAt(0,0,0);
+  R.setViewport(i*240, (2-j)*240, 240, 240); R.setScissor(i*240, (2-j)*240, 240, 240); R.render(s, c);
+}));
+window.done = 1;
+</script></body></html>

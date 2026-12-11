@@ -1,0 +1,4 @@
+问心阁 测字所用数据：
+js/hz_data.js 由 Make Me a Hanzi (github.com/skishore/makemeahanzi) 的 graphics.txt 衍生，原始来源为 Arphic PL KaitiM GB 与 Arphic PL UKai 字体，按 Arphic Public License 发布，许可全文见 LICENSE-APL.txt。
+js/hz_dec.js 由 Make Me a Hanzi 的 dictionary.txt 衍生（源自 Unihan、CJKlib），按 GNU LGPL v3 发布，许可全文见 https://www.gnu.org/licenses/lgpl-3.0.html，Unihan 声明见 LICENSE-Unihan.txt。
+识别与笔迹分析代码 js/hz.js 为本站自写。

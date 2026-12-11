@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+@font-face{font-family:"WXWenKai";src:url(../fonts/wenkai.woff2) format("woff2")}
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#st{position:absolute;left:0;top:0;width:390px;height:698px;overflow:hidden;perspective:900px}
+.L{position:absolute;inset:0;background:center/100% 100%;transform-origin:50% 52%}
+#lab{position:absolute;left:0;right:0;top:12px;text-align:center;font:20px "WXWenKai";color:#ffe8b8;text-shadow:0 0 8px #000,0 0 14px #c8902a;letter-spacing:.12em;z-index:20}
+.leaf{position:absolute;background-size:390px 698px;backface-visibility:hidden;box-shadow:0 0 30px rgba(0,0,0,.0)}
+.leaf .sh{position:absolute;inset:0;background:#000;opacity:0}
+#flash{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen}
+#motes{position:absolute;inset:0}
+.m{position:absolute;width:4px;height:4px;border-radius:50%;background:#ffe2a8;box-shadow:0 0 6px 2px rgba(255,190,90,.8)}
+</style></head><body>
+<div id="st"><div id="sc" class="L"></div><div id="op" class="L"></div><div id="dr" class="L"></div><div id="leaves"></div><div id="motes"></div><div id="flash"></div><div id="lab"></div></div>
+<script>
+const S = new URLSearchParams(location.search).get('s') || 'A', K = 'dadian';
+const NAMES = { A: 'A 现在：门扇向里转开，推近', B: 'B 光涌：门缝亮起，光把门推开', C: 'C 穿门：边开门边推镜，穿过门缝', D: 'D 灵粒：门化成光点飘散', E: 'E 光晕：从门缝中间晕开' };
+lab.textContent = NAMES[S];
+const W = 390, H = 698, LV = [[.055, .135, .5, .925, 'l'], [.5, .135, .945, .925, 'r']], LT = [.5, .52];
+sc.style.backgroundImage = `url(../img/${K}.jpg)`; op.style.backgroundImage = `url(../img/doorO_${K}.jpg)`; dr.style.backgroundImage = `url(../img/door_${K}.jpg)`;
+const leaves = LV.map(([x0, y0, x1, y1, s]) => {
+  const d = document.createElement('div'); d.className = 'leaf';
+  Object.assign(d.style, { left: x0 * W + 'px', top: y0 * H + 'px', width: (x1 - x0) * W + 'px', height: (y1 - y0) * H + 'px', backgroundImage: `url(../img/door_${K}.jpg)`, backgroundPosition: `${-x0 * W}px ${-y0 * H}px`, transformOrigin: s === 'l' ? 'left center' : 'right center' });
+  d.innerHTML = '<div class="sh"></div>'; document.getElementById('leaves').appendChild(d); d._s = s; return d;
+});
+const motes = []; for (let i = 0; i < 160; i++) { const m = document.createElement('div'); m.className = 'm'; document.getElementById('motes').appendChild(m); const lf = LV[i % 2]; m._p = [(lf[0] + Math.random() * (lf[2] - lf[0])) * W, (lf[1] + Math.random() * (lf[3] - lf[1])) * H]; m._v = [(Math.random() - .5) * 60 + (i % 2 ? 40 : -40), -40 - Math.random() * 120]; m._d = Math.random() * .6; motes.push(m); }
+const cl = x => Math.max(0, Math.min(1, x)), eo = x => 1 - Math.pow(1 - x, 3), eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2, ei = x => x * x;
+window.R = t => {
+  // 复位
+  [sc, op, dr].forEach(e => { e.style.opacity = 0; e.style.transform = ''; e.style.filter = ''; e.style.webkitMaskImage = e.style.maskImage = ''; });
+  dr.style.opacity = 1; leaves.forEach(l => { l.style.transform = ''; l.style.opacity = 1; l.style.filter = ''; l.querySelector('.sh').style.opacity = 0; });
+  motes.forEach(m => m.style.opacity = 0); flash.style.background = 'none'; flash.style.opacity = 0;
+  const lx = LT[0] * 100 + '%', ly = LT[1] * 100 + '%';
+  const scene = (a, z = 1) => { sc.style.opacity = a; sc.style.transform = `scale(${z})`; };
+  if (S === 'A') {
+    op.style.opacity = 1; dr.style.opacity = 0;
+    const p = eo(cl((t - .3) / 1.7)); leaves.forEach(l => { l.style.transform = `rotateY(${(l._s === 'l' ? 1 : -1) * 105 * p}deg)`; l.querySelector('.sh').style.opacity = .5 * p; });
+    const z = 1 + .45 * ei(cl((t - .5) / 2)); ['op', 'leaves'].forEach(id => document.getElementById(id).style.transform = `scale(${z})`); document.getElementById('leaves').style.transformOrigin = `${lx} ${ly}`; op.style.transformOrigin = `${lx} ${ly}`;
+    const f = cl((t - 2.2) / .5); flash.style.background = '#000'; flash.style.opacity = f < 1 ? f : 1 - cl((t - 2.7) / .5); if (t > 2.7) { scene(1); op.style.opacity = 0; leaves.forEach(l => l.style.opacity = 0); }
+  } else if (S === 'B') {
+    op.style.opacity = 1; dr.style.opacity = 0;
+    const g = cl((t - .1) / .5); // 门缝一道光
+    const p = eio(cl((t - .55) / .8)); leaves.forEach(l => { l.style.transform = `rotateY(${(l._s === 'l' ? 1 : -1) * 110 * p}deg)`; l.querySelector('.sh').style.opacity = .6 * p; });
+    const w = 4 + 300 * p; flash.style.opacity = 1;
+    flash.style.background = `radial-gradient(ellipse ${w * .6 + 6}px ${H * .42}px at ${lx} ${ly}, rgba(255,236,190,${.9 * g}) 0%, rgba(255,190,110,${.5 * g}) 35%, transparent 70%)`;
+    const wf = cl((t - 1.2) / .45); if (wf > 0) flash.style.background = `rgba(255,244,220,${wf < 1 ? wf : 1})`;
+    if (t > 1.65) { scene(1, 1.08 - .08 * eo(cl((t - 1.65) / 1.2))); op.style.opacity = 0; leaves.forEach(l => l.style.opacity = 0); flash.style.background = `rgba(255,244,220,${1 - cl((t - 1.65) / .9)})`; }
+  } else if (S === 'C') {
+    op.style.opacity = 1; dr.style.opacity = 0;
+    const p = eio(cl((t - .2) / 1.6)); leaves.forEach(l => { l.style.transform = `rotateY(${(l._s === 'l' ? 1 : -1) * 80 * p}deg)`; l.querySelector('.sh').style.opacity = .5 * p; });
+    const z = 1 + 3.2 * Math.pow(cl((t - .6) / 1.6), 2.2); const blur = Math.max(0, (z - 1.6) * 2.2);
+    ['op', 'leaves'].forEach(id => { const e = document.getElementById(id); e.style.transformOrigin = `${lx} ${ly}`; e.style.transform = `scale(${z})`; e.style.filter = `blur(${blur}px)`; });
+    const a = cl((t - 1.55) / .6); scene(a, 1.25 - .25 * eo(cl((t - 1.55) / 1.4))); sc.style.filter = `blur(${(1 - a) * 6}px)`;
+    if (a >= 1) { op.style.opacity = 0; leaves.forEach(l => l.style.opacity = 0); }
+  } else if (S === 'D') {
+    op.style.opacity = 1; dr.style.opacity = 0;
+    const p = cl((t - .3) / 1.4);
+    leaves.forEach(l => { l.style.opacity = 1 - eo(p); l.style.filter = `brightness(${1 + 2 * p}) blur(${p * 4}px)`; });
+    motes.forEach(m => { const q = cl((t - .3 - m._d) / 1.6); if (q <= 0) return; m.style.opacity = Math.sin(q * Math.PI); m.style.left = (m._p[0] + m._v[0] * q) + 'px'; m.style.top = (m._p[1] + m._v[1] * q - 30 * q * q) + 'px'; });
+    const z = 1 + .35 * ei(cl((t - 1) / 1.8)); op.style.transformOrigin = `${lx} ${ly}`; op.style.transform = `scale(${z})`;
+    const f = cl((t - 2.4) / .5); if (f > 0) { scene(f); }
+  } else if (S === 'E') {
+    const r = Math.pow(cl((t - .3) / 1.8), 1.6) * 140;
+    const m = `radial-gradient(ellipse ${r * .7}% ${r}% at ${lx} ${ly}, transparent 0%, transparent 55%, #000 100%)`;
+    dr.style.webkitMaskImage = dr.style.maskImage = m; leaves.forEach(l => l.style.opacity = 0);
+    scene(1, 1.12 - .12 * eo(cl((t - .3) / 2.2)));
+    flash.style.opacity = 1; const g = Math.sin(cl((t - .2) / 1.6) * Math.PI);
+    flash.style.background = `radial-gradient(ellipse ${r * .7 + 8}% ${r + 8}% at ${lx} ${ly}, transparent 40%, rgba(255,214,150,${.55 * g}) 58%, transparent 75%)`;
+  }
+};
+R(0);
+</script></body></html>

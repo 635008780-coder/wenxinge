@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07060a">
+<title>问心阁</title>
+<meta name="claude:search" content="问心阁：竖屏第一视角的国风问心体验。四个场景：大殿求签、相馆八字、妈祖庙掷圣杯、星殿星盘与塔罗。灵粒引导每一步，签筒、筊杯、罗盘、浑天仪是可操作的 3D 法器，带落地物理和音效。">
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<link rel="preload" href="fonts/wenkai.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/longcang.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/panels.css">
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="gl"></div>
+    <video id="vid" playsinline webkit-playsinline preload="auto"></video>
+    <div id="sub"></div>
+    <div id="ttl"></div>
+    <div class="pnl" id="pnl"><div class="inner"><div class="bg"></div><div class="fx"></div><svg class="deco"></svg><div class="nm"></div><div class="tx"></div><div class="nx"></div></div></div>
+    <div id="cho"></div>
+    <div id="ui"></div>
+    <div id="veil" class="on"></div>
+    <button id="bQuick" aria-label="快速直达" hidden>快速直达</button>
+    <div id="bar">
+      <button id="bHome" aria-label="回中堂" hidden>⌂</button>
+      <button id="bSnd" aria-label="声音">♪</button>
+      <button id="bInfo" aria-label="说明">ⓘ</button>
+    </div>
+    <div id="boot">
+      <div class="logo"><span>问</span><span>心</span><span>阁</span></div>
+      <p class="sub">湖心一座阁，四扇门，四种问法</p>
+      <div class="load"><i id="bootBar"></i></div>
+      <button id="bootGo" disabled>载入中……</button>
+      <p class="tip">建议戴耳机 · 竖屏 · 可拖动画面环顾</p>
+    </div>
+  </div>
+</div>
+<script src="lunar.js"></script>
+<script src="astronomy.js"></script>
+<script src="chart.js"></script>
+<script src="data.js"></script>
+<script src="qian.js"></script>
+<script src="content.js"></script>
+<script src="cezi.js"></script>
+<script src="cities.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
