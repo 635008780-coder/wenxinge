@@ -35,6 +35,21 @@ diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.12, .82, .78), vec3(.62, .43, .
     };
     mat.customProgramCacheKey = () => o.twoFace ? 'dis2' : 'dis';
     mat.needsUpdate = true;
+    // 影子也跟着溶解显形（第十一轮：原来影子用默认深度材质，模型还没显出来影子就先到了）
+    const shPatch = sh => {
+      sh.uniforms.uDis = U.uDis;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uDis; varying vec3 vWP;
+float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+ return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vn(vWP*38.)*.6 + vn(vWP*90.)*.4 > uDis*1.15) discard;`);
+    };
+    const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); dm.onBeforeCompile = shPatch; dm.customProgramCacheKey = () => 'disD';
+    const ds = new THREE.MeshDistanceMaterial(); ds.onBeforeCompile = shPatch; ds.customProgramCacheKey = () => 'disS';
+    m.customDepthMaterial = dm; m.customDistanceMaterial = ds;
   });
   return U;
 }

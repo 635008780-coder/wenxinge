@@ -19,7 +19,8 @@ const pad2 = n => String(n).padStart(2, '0');
 const BIG = new Set(['hall', 'hall_dadian', 'hall_xiang', 'hall_mazu', 'hall_xing', 'dadian_cu', 'xiang_cu', 'mazu_cu', 'xing_cu']);
 const BUST = { mazu_def: '?r6' }; // 换过内容的图：加参数绕开旧缓存
 const SC = (name, depth) => ({ img: `img/${name}.jpg${BUST[name] || ''}`, depth: `img/d/${depth || name}.jpg`, w: BIG.has(name) ? 768 : 608, h: BIG.has(name) ? 1376 : 1088 });
-async function scene(name, o = {}) { E.lookK = o.still ? 0 : 1; R.setGrade(name.split('_')[0]); await E.setScene(SC(name, o.depth), { fade: o.fade ?? 0, keepLights: o.keepLights, keepSprites: o.keepSprites }); }
+// 相馆：人和书架前后差大，镜头一漂人边缘就像被横向拉伸，幅度压小
+async function scene(name, o = {}) { E.lookK = o.still ? 0 : /^xiang/.test(name) ? .35 : 1; R.setGrade(name.split('_')[0]); await E.setScene(SC(name, o.depth), { fade: o.fade ?? 0, keepLights: o.keepLights, keepSprites: o.keepSprites }); }
 
 // ── 四个场景的设定 ──
 const K = {
