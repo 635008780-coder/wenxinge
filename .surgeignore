@@ -1,0 +1,11 @@
+# 发布到 Surge 时不上传的文件（语法同 .gitignore）
+glb/
+dev/
+tools/
+docs/
+node_modules/
+*.md
+package.json
+package-lock.json
+.surgeignore
+.gitignore

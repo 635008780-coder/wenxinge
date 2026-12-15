@@ -7,9 +7,13 @@ import * as R from './rites.js';
 import { tarot, preloadTarot } from './tarot.js';
 import { preload as preloadGLB } from './glb.js';
 
+// 2.0：原来这里用了顶层 await（老一点的安卓/华为浏览器不认，整页卡在“载入中”）。现在整段包进 main()，打包成普通脚本也能跑。
+(async function main() {
+
 const $ = s => document.querySelector(s);
 const stage = $('#stage');
-const E = await createSpirit($('#gl'));
+let E;
+try { E = await createSpirit($('#gl')); } catch (e) { window.__wxgFatal?.(e, 'webgl'); return; }
 const ui = createUI(E, stage);
 window.__E = E; window.__ui = ui;
 const rnd = Math.random, pick = a => a[(rnd() * a.length) | 0];
@@ -28,7 +32,7 @@ const K = {
     amb: [['amb_dadian', .5], ['amb_bowl', .1]],
     door: { knock: [.35, .49], leaves: [[.055, .135, .5, .925, 'l'], [.5, .135, .945, .925, 'r']], light: [.5, .52], color: '#ffd9a0' },
     lamp: { model: 'lamp_dadian', light: [.894, .432], color: '#ffbf70', name: '莲花灯', where: '观音像前' },
-    subs: [[2.7, 5.4, '百首灵签一筒盛'], [6.1, 8.7, '雪夜山门落小僧'], [9.3, 12.1, '合掌摇签双筊定'], [12.6, 15, '签诗我念你来听']],
+    subs: [[2.8, 5.5, '百首灵签一筒盛'], [5.7, 8.5, '雪夜山门落小僧'], [8.6, 11.5, '合掌摇签双筊定'], [11.7, 15, '签诗我念你来听']], // 2.2：按音轨实测的四句起止重对（原来后三句晚 0.3–0.9 秒）
   },
   xiang: {
     name: '相馆', when: '午后', fit: '站在岔路口、想把来龙去脉看清的人', how: '测一个字，细细说', who: '玄微先生', hall: [.385, .45],
@@ -82,16 +86,21 @@ function pickKit(k, topic) {
   return L[i][1];
 }
 
+// 签簿、杯帖里吓人的字，换成不吓人的说法
+const soft = v => WX.SOFT.reduce((t, [r, x]) => t.replace(r, x), String(v));
+
 // ═════════ 启动 ═════════
 const IMG_FIRST = ['hall'];
 async function boot() {
   const bar = $('#bootBar'), go = $('#bootGo');
   const list = IMG_FIRST.flatMap(n => [`img/${n}.jpg`, `img/d/${n}.jpg`]).concat(['img/hall_glow.png']);
   let n = 0;
-  await Promise.all(list.map(src => new Promise(r => { const i = new Image(); i.onload = i.onerror = () => { n++; bar.style.width = (n / list.length * 100) + '%'; r(); }; i.src = src; })));
-  A.preload(['knock0', 'knock1', 'knock2', 'creakS', 'creak', 'chime', 'chime2', 'whoosh', 'paper', 'page0', 'tap0', 'tap1', 'amb_lake', 'amb_wind', 'amb_bowl', 'metal']);
-  try { await Promise.race([Promise.all([document.fonts.load('40px WXLongCang', '问心阁大殿相馆妈祖庙星殿'), document.fonts.load('16px WXWenKai', '入阁')]), sleep(4000)]); } catch (e) { }
-  await scene('hall');
+  // 2.0：每一步都有超时，任何一个资源失败或卡住，都照样往下走，不会停在“载入中”
+  await Promise.all(list.map(src => new Promise(r => { const i = new Image(); let done = false; const f = () => { if (done) return; done = true; n++; bar.style.width = (n / list.length * 100) + '%'; r(); }; i.onload = i.onerror = f; setTimeout(f, 12000); i.src = src; })));
+  try { A.preload(['knock0', 'knock1', 'knock2', 'creakS', 'creak', 'chime', 'chime2', 'whoosh', 'paper', 'page0', 'tap0', 'tap1', 'amb_lake', 'amb_wind', 'amb_bowl', 'metal']); } catch (e) { console.warn(e); }
+  if (document.fonts && document.fonts.load && !window.__wxgSim?.nofont) try { await Promise.race([Promise.all([document.fonts.load('40px WXLongCang', '问心阁大殿相馆妈祖庙星殿'), document.fonts.load('16px WXWenKai', '入阁')]), sleep(4000)]); } catch (e) { }
+  try { await Promise.race([scene('hall'), sleep(15000).then(() => { throw new Error('中堂画面 15 秒没载完'); })]); } catch (e) { console.warn(e); window.__wxgBoot?.note(String(e && e.message || e)); }
+  window.__wxgBoot?.ready();
   go.disabled = false; go.textContent = '入 阁';
   go.click(); // 载完直接进中堂，不用点
 }
@@ -122,7 +131,7 @@ $('#bHome').onclick = () => { if (ui.theme === 'hall' || ui.theme === 'gate') re
 function gyroLine() {
   const g = E.gyroInfo();
   const st = g.n > 0 ? `正常（已收到 ${g.n} 次）` : g.nul > 0 ? '手机没有提供方向数据' : '没有收到';
-  return `<b>陀螺仪自检：</b>${st}；授权：${g.perm}${g.err ? '（' + esc(g.err) + '）' : ''}；${g.framed ? '页面嵌在预览框里' : '独立打开'}。`;
+  return `<b>陀螺仪自检：</b>${st}；授权：${g.perm}${g.err ? '（' + esc(g.err) + '）' : ''}；${g.framed ? '页面嵌在预览框里' : '独立打开'}。 <button class="diagBtn" data-wxg="diag">兼容自检</button>`;
 }
 $('#bInfo').onclick = () => ui.modal(`<h3>问心阁</h3>
   <p>湖心一座阁，中堂四扇门：<b>大殿</b>求一支观音灵签，<b>妈祖庙</b>掷圣杯，<b>相馆</b>请先生测一个字，<b>星殿</b>排星盘、抽塔罗。</p>
@@ -374,11 +383,105 @@ async function askTopic(k, line, voice, o = {}) {
   A.synth.glint(.06, 1318);
   return WX.TOPICS[i];
 }
-async function askFeel(k, line) {
-  await ui.say(WHO(k), line, { wait: false, after: 'lis' });
-  const i = await ui.choose(WX.FEEL.map(f => [f.k, f.d]));
-  return WX.FEEL[i];
+// 2.1：所问之事之后，再追一问"卡在哪"（每类四个 + 自己写一句）。写的那句只在这一次解读里用，不存、不上传。
+const HOT = `<p>全国心理援助热线 <a class="tel" href="tel:12356">12356</a></p>
+  <p>希望24热线 <a class="tel" href="tel:4001619995">400-161-9995</a></p>
+  <p>此刻若有危险，请拨 <a class="tel" href="tel:110">110</a> 或 <a class="tel" href="tel:120">120</a>。</p>`;
+function writePanel(k) {
+  const f = document.createElement('div'); f.className = 'pay ask';
+  f.innerHTML = `<h3>写 一 句</h3><div class="sub">四十字以内，只在这一回用，不留底</div>
+    <textarea maxlength="40" rows="3" placeholder="心里那件事，一句话就好"></textarea>
+    <div class="acts"><button class="opt on go" id="wok">就这句</button><button class="opt on ghost" id="wno">不写了</button></div>`;
+  ui.layer.appendChild(f); requestAnimationFrame(() => f.classList.add('on'));
+  const ta = f.querySelector('textarea'); setTimeout(() => { try { ta.focus(); } catch (e) { } }, 400);
+  return new Promise(res => {
+    const done = v => { A.synth.glint(.08, 1318); try { ta.blur(); } catch (e) { } f.classList.remove('on'); setTimeout(() => f.remove(), 500); res(v); };
+    f.querySelector('#wok').onclick = () => done(ta.value.trim().slice(0, 40) || null);
+    f.querySelector('#wno').onclick = () => done(null);
+    if (ui.auto) setTimeout(() => f.querySelector('#wno').click(), 1500);
+  });
 }
+// 写下的话里有轻生、自伤的意思：不解签，先给热线
+function crisisPanel(k) {
+  const f = document.createElement('div'); f.className = 'pay ask crisis';
+  f.innerHTML = `<h3>此 事 非 签 所 能 解</h3>
+    <p class="how">你写下的这句话，${esc(WHO(k))}看见了。这样的事，签不答，杯不答，星也不答。<br>先找一个能接得住你的人，说一说。</p>
+    ${HOT}
+    <p class="note">电话那头是专门做这件事的人，不用想好怎么开口。</p>
+    <div class="acts"><button class="opt on go" id="cno">先不问了</button><button class="opt on ghost" id="cgo">我现在安全，接着问</button></div>`;
+  ui.layer.appendChild(f); requestAnimationFrame(() => f.classList.add('on'));
+  return new Promise(res => {
+    const done = v => { f.classList.remove('on'); setTimeout(() => f.remove(), 500); res(v); };
+    f.querySelector('#cno').onclick = () => done(0);
+    f.querySelector('#cgo').onclick = () => done(1);
+  });
+}
+// 2.2：情绪这一问回来（2.0 的问法），选完由当场的人回一句
+async function askFeel(k, id, line) {
+  await ui.say(WHO(k), line, { wait: false, after: 'lis' });
+  const i = await ui.choose(WX.FEEL.map(f => [f.k, f.d])); ui.guard(id);
+  A.synth.glint(.06, 1318);
+  const f = WX.FEEL[i];
+  await ui.say(WHO(k), f.ack[k], { face: 'grave', after: 'def' }); ui.guard(id);
+  return f;
+}
+async function askKnot(k, id, topic, line) {
+  const L = WX.KNOTS[topic.k], G = WX.KNOT_GEN[topic.k];
+  await ui.say(WHO(k), line, { wait: false, after: 'lis' });
+  const i = await ui.choose([...L.map(x => [x.k, x.d]), ['都不是', '我自己写一句']]); ui.guard(id);
+  A.synth.glint(.06, 1318);
+  if (i < L.length) return L[i];
+  ui.hush();
+  const own = await writePanel(k); ui.guard(id);
+  if (!own) return { k: '', say: '', ...G };
+  if (WX.CRISIS.test(own)) {
+    const c = await crisisPanel(k); ui.guard(id);
+    if (c === 0) { hall(false); throw new Abort(); }
+    return { k: '', say: '', own, both: WX.KNOT_GEN['心事'].down, heavy: true };
+  }
+  if (WX.GRAVE.test(own)) return { k: '', say: '', own, both: WX.KNOT_GEN['身体'].both, heavy: true };
+  return { k: '', say: '', own, ...G };
+}
+// 白话段：先把人心里那件事说出来，再按征象顺缓说一句
+function knotLine(knot, dir) {
+  const head = knot.own ? `你写的是："${esc(knot.own)}"。` : esc(knot.say);
+  const tail = knot.both || (dir === 'up' ? knot.up : knot.down) || '';
+  return { head, tail: esc(tail), med: !!knot.both, heavy: !!knot.heavy };
+}
+// 2.3 下段：照原测字的写法"看象说人"——
+// 看见你（结 + 滋味）→ 底下那层意思 → 一处一处读具体的象（签里的意象、怎么掷的杯、八字五行、日月与牌）→ 落到你这件事上该怎么做 → 心里怎么放 → 带回去问自己的一句
+function baihua(o) {
+  const { topic, feel, dir, lead = '', signs = [] } = o;
+  const knot = o.knot || { say: '', ...WX.KNOT_GEN[topic.k] };
+  const kl = knotLine(knot, dir);
+  const G = WX.KNOT_GEN[topic.k];
+  const why = knot.why || G.why, ask = knot.ask || G.ask;
+  const fm = feel ? esc(feel.mirror) : '';
+  const fa = feel ? esc(dir === 'up' ? feel.up : feel.down) : '';
+  const out = [];
+  if (kl.head || fm) out.push(`<p>${kl.head}${fm}</p>`);
+  if (why) out.push(`<p>${esc(why)}</p>`);
+  signs.forEach(x => x && out.push(`<p>${x}</p>`));
+  if (lead || kl.tail) out.push(`<p>${lead}${kl.tail}</p>`);
+  if (fa && !kl.med) out.push(`<p>${fa}</p>`);
+  if (ask) out.push(`<p class="ask">回去以后，问自己一句：${esc(ask)}</p>`);
+  if (kl.heavy) out.push(heavyLine());
+  return out.join('\n    ');
+}
+// 大殿：签诗、签题里的意象，按出现先后取三处（像测字拆部件）
+function qianSigns(verse, title) {
+  const hits = [], seen = new Set();
+  WX.QIMG.forEach(([re, t], gi) => {
+    const r = new RegExp(re), mv = verse.match(r), mt = mv ? null : title.match(r);
+    const m = mv || mt; if (!m) return;
+    hits.push({ i: mv ? mv.index : 1000 + mt.index, w: m[0], t, src: mv ? '签里' : '典故里', f: /^(浪|江|水)/.test(re) ? 'w' : t });
+  });
+  // 江、浪、水是一家，只取一处，免得三处都在说水
+  return hits.sort((a, b) => a.i - b.i).filter(h => !seen.has(h.f) && seen.add(h.f)).slice(0, 3)
+    .map(h => `${h.src}有「${esc(h.w)}」——${esc(h.t)}`);
+}
+const kk = knot => knot && knot.k ? `"${esc(knot.k)}"这件事` : '心里那件事';
+const heavyLine = () => `<p class="dim">心里实在压得慌，可以打 <a class="tel" href="tel:12356">12356</a>，那头有人听。</p>`;
 // 锦囊 + 供灯 + 告别
 async function ending(k, id, o) {
   markDone(k);
@@ -431,7 +534,7 @@ function kitHtml(kit, seal, k) {
   const vt = t => [...t].map(c => `<i>${esc(c)}</i>`).join('');
   const big = Math.max(...cols.map(c => c.length));
   const W = k === 'xiang' ? 10 : 14.5;
-  return `<div class="hd">锦囊</div>${cols.map((c, i) => `<div class="col" style="left:${(X[i] - W / 2).toFixed(2)}%;width:${W}%"><span${big > 14 ? ' style="font-size:5.4cqw;gap:1.1cqw"' : big > 12 ? ' style="font-size:6.2cqw;gap:1.6cqw"' : ''}>${vt(c)}</span></div>`).join('')}<span class="seal">${esc(seal)}</span>`;
+  return `<div class="hd">锦囊</div>${cols.map((c, i) => `<div class="col" style="left:${(X[i] - W / 2).toFixed(2)}%;width:${W}%"><span${big > 14 ? ' style="font-size:calc(5.4*min(1vw,.5625vh));font-size:5.4cqw;gap:calc(1.1*min(1vw,.5625vh));gap:1.1cqw"' : big > 12 ? ' style="font-size:calc(6.2*min(1vw,.5625vh));font-size:6.2cqw;gap:calc(1.6*min(1vw,.5625vh));gap:1.6cqw"' : ''}>${vt(c)}</span></div>`).join('')}<span class="seal">${esc(seal)}</span>`;
 }
 // 供灯：三档灯油，扫码供养；点"我已供灯"才点灯（个人收款码收不到到账通知，按人的心意算）
 const TIERS = [{ v: '6.6', days: 1, name: '一日灯' }, { v: '18.8', days: 7, name: '七日灯' }, { v: '66', days: 30, name: '月灯' }];
@@ -463,7 +566,9 @@ const cnNum = n => n <= 10 ? (n === 10 ? '十' : CN[n]) : n < 20 ? '十' + (n % 
 
 // ═════════ 大殿 · 求签（知竹）═════════
 // 抽签号：最近抽过的 30 支不再出（同一台手机）
-function drawQianNo() { return 1 + pickFresh('qian', 100, 30); }
+// 2.1：第六十四、七十四签（典故是石崇、韩非被害，诗里直说"命到泉关"）不放进签筒，免得心里本就压着事的人抽到吓一跳
+const QIAN_SKIP = [64, 74];
+function drawQianNo() { for (; ;) { const n = 1 + pickFresh('qian', 100, 30); if (!QIAN_SKIP.includes(n)) return n; } }
 // 摇一次签筒：返回签号（大殿特写上）
 async function shakeQian(id, o = {}) {
   ui.hush();
@@ -476,11 +581,13 @@ async function shakeQian(id, o = {}) {
   return n;
 }
 // 签纸（竖排签诗）+ 解签；acts 是纸下的按钮，返回点了第几个
-async function qianSheet(id, n, topic, acts) {
+async function qianSheet(id, n, topic, acts, knot, feel) {
   const q = WX.QIAN[n - 1];
   const [num, title, rank, verse, bh, jie, fields] = q;
   const lines = verse.split(/[，。]/).filter(Boolean).slice(0, 4);
-  const tier = /上|大吉/.test(rank) ? 'up' : /下/.test(rank) ? 'down' : 'mid';
+  // 签簿没写等级的 27 支，按"凡事……"那句定顺缓；中签以下一律按"宜守"说
+  const tier = rank ? (/上|大吉/.test(rank) ? 'up' : /下/.test(rank) ? 'down' : 'mid') : /可成|自就|大吉|吉利/.test(jie) ? 'up' : 'none';
+  const dir = tier === 'up' || /中吉|中上/.test(rank) ? 'up' : 'down';
   const cols = [86.3, 71.8, 57.4, 42.8, 28.2, 13.7];
   const vt = s => [...String(s)].map(c => `<i>${esc(c)}</i>`).join(''); // 竖排：一字一行，不依赖字体的竖排支持
   const qHtml = `<div class="hd">观音灵签</div>
@@ -488,15 +595,21 @@ async function qianSheet(id, n, topic, acts) {
     ${lines.map((l, i) => `<div class="col" data-c="${i + 1}" style="left:${(cols[i + 1] - 7.25).toFixed(2)}%"><span>${vt(l)}</span></div>`).join('')}
     <div class="col tt" data-c="5" style="left:${(cols[5] - 7.25).toFixed(2)}%"><span>${vt(title)}</span></div>
     ${rank ? `<div class="rank" style="left:${cols[0]}%">${vt(rank)}</div>` : ''}`;
-  const tq = topic.q && fields && fields[topic.q];
-  const adv = { up: ['顺势而为，莫要用尽。', '好签要惜着用，留三分给日后。', '时机已到，手脚要勤。'], down: ['眼下有阻，退一步，阻自会松。', '下签不是坏事，是叫你先停一停。', '先守后攻，过了这一季再动。'], mid: ['不急不躁，等一等时机。', '平平稳稳，一步一步来。', '事在人为，七分靠自己。'] }[tier];
-  const jHtml = `<h4>第${cnNum(num)}签 · ${esc(rank || '平签')}</h4>
-    <div class="poem">${esc(lines[0])}　${esc(lines[1])}<br>${esc(lines[2])}　${esc(lines[3])}</div>
+  const tq = topic.k !== '身体' && topic.q && fields && fields[topic.q];
+  const xm = (jie || '').match(/此签(.+?)之象/), fm = (jie || '').match(/凡事(.+?)[。也]/);
+  const xiang = xm ? xm[1].replace('凶危有财', '危中有财') : '';
+  const med = !!(knot && knot.both) || (!knot && topic.k === '身体');
+  const xs = xiang ? `签上是「${esc(xiang)}」之象。` : '';
+  const lead = med ? `${xs}身子的事签不断，它照的是你的心：${dir === 'up' ? '心气是顺的，别自己吓自己。' : '心要先定一定，急不来。'}`
+    : `${xs}${dir === 'up' ? '签是顺着你的' : '签劝的是一个"守"字'}。拿它照你${kk(knot)}——`;
+  const jHtml = `<h4>第${cnNum(num)}签${rank ? ' · ' + esc(rank) : ''}</h4>
+    <p class="src">出《观音灵签》第${cnNum(num)}签。签题、等级以通行百签本为准，各庙版本略有出入。</p>
     <h5>典故</h5><p>${esc(title)}</p>
-    <h5>签意</h5><p>${esc(bh)}</p>
-    ${jie ? `<h5>解曰</h5><p>${esc(jie)}</p>` : ''}
-    <h5>所问 · ${esc(topic.k)}</h5><p>${topic.k === '身体' ? '身子的事，先听大夫的。签只照心，不断病；心定了，身子才肯好。' : tq ? esc(tq) + '。' + pick(adv) : '此签于此事不言明，留给你自己慢慢体会。'}</p>
-    ${fields ? `<div class="tbl">${Object.entries(fields).slice(0, 8).map(([a, b]) => `<b>${esc(a)}</b><span>${esc(b)}</span>`).join('')}</div>` : ''}
+    ${bh ? `<h5>签意</h5><p>${esc(WX.SOFT_BH.reduce((t, [r, v]) => t.replace(r, v), bh))}</p>` : ''}
+    ${xiang ? `<h5>圣意</h5><p>此签「${esc(xiang)}」之象${fm ? '，凡事' + esc(soft(fm[1])) : ''}。</p>` : ''}
+    ${tq ? `<h5>签簿 · 问${esc(topic.q)}</h5><p>${esc(soft(tq))}</p>` : ''}
+    <div class="divi"></div>
+    ${baihua({ topic, feel, knot, dir, lead, signs: qianSigns(lines.join('，'), title) })}
     <span class="seal">问心阁 · 大殿</span>`;
   const sh = ui.sheet([{ cls: 'qian', folds: 3, html: qHtml, ink: false }, { cls: 'jie', folds: 3, html: jHtml }]);
   await sleep(50);
@@ -509,8 +622,8 @@ async function qianSheet(id, n, topic, acts) {
   A.play('bell', { vol: .4, wet: .7 });
   await sleep(ui.rm ? 10 : 700);
   await sh.open(1); ui.guard(id);
-  const rv = { up: ['是好签。好签要惜着用，莫急着花光。', 'Z08'], mid: ['中签，不上不下，正好留了余地。', 'Z09'], down: ['下签莫慌。签说的是今天的天气，不是一辈子的天气。', 'Z10'] }[tier];
-  ui.brief('知竹', rv[0] + '<span class="sm">往下翻，签诗的意思都写在后面。</span>', 4200, { voice: rv[1], face: false });
+  const rv = { up: ['是好签。好签要惜着用，莫急着花光。', 'Z08'], mid: ['中签，不上不下，正好留了余地。', 'Z09'], down: ['下签莫慌。签说的是今天的天气，不是一辈子的天气。', 'Z10'], none: ['这一支，签簿上不标等级，要看诗。', null] }[tier];
+  ui.brief('知竹', rv[0] + '<span class="sm">往下翻，签诗的意思都写在后面。</span>', 4200, { voice: rv[1] || undefined, face: false });
   const c = await sh.addActs(acts); ui.guard(id);
   ui.hush();
   await sh.close(); ui.guard(id);
@@ -524,6 +637,8 @@ async function dadian(id) {
   A.hit('muyu', { vol: .5, wet: .4 });
   await ui.say(H, '心里默念想问的事，不用说出口。', { voice: 'Z02' }); ui.guard(id);
   let topic = await askTopic('dadian', '默念的那件事，大概是哪一类？<span class="sm">只点个类别就好，内容留在心里。</span>', null); ui.guard(id);
+  let feel = await askFeel('dadian', id, '这件事搁在你心里，更像哪一种？');
+  let knot = await askKnot('dadian', id, topic, '这桩心事，系在哪一处？<span class="sm">还是不用说出口。</span>'); ui.guard(id);
   await ui.say(H, '好。菩萨听见了。', { auto: 2500 }); ui.guard(id);
   for (let round = 1; ; round++) {
     let n = 0, tries = 0;
@@ -546,14 +661,16 @@ async function dadian(id) {
     E.viewTo(.6, .6, 1.3, 2.4);
     await sleep(ui.rm ? 10 : 1600); ui.guard(id);
     A.play('paper', { vol: .8 });
-    const c = await qianSheet(id, n, topic, [['看完了'], ['再求一支', '换一件事再问']]);
+    const c = await qianSheet(id, n, topic, [['看完了'], ['再求一支', '换一件事再问']], knot, feel);
     if (c === 0) break;
     // 再求一支：换一件事
     await ui.veil(async () => { E.lightI(0, 0); E.viewTo(.5, .5, 1, .01); ui.personScene('dadian'); await scene('dadian_def'); }, 'dark', 500); ui.guard(id);
     topic = await askTopic('dadian', '好。这回默念的是哪一类？', null, { noDesc: true }); ui.guard(id);
+    feel = await askFeel('dadian', id, '这件事搁在你心里，更像哪一种？');
+    knot = await askKnot('dadian', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
   }
   await ui.veil(async () => { E.lightI(0, 0); E.viewTo(.5, .5, 1, .01); ui.personScene('dadian'); await scene('dadian_def'); }, 'dark', 500); ui.guard(id);
-  await ui.say(H, '签诗是一面镜子，照的是此刻的你。后头的路，还在你自己脚下。', { voice: 'Z11' }); ui.guard(id);
+  await ui.say(H, '签已解过。这支签诗，菩萨给的是你，不是旁人。'); ui.guard(id);
   await ending('dadian', id, {
     topic, pouchLine: '求了签的人，都可以带一个锦囊走。拉开穗子看看。', pouchVoice: 'Z12', seal: '大殿 · 知竹',
     lampLine: '殿里还有一排莲花灯。想供一盏，就送到观音像前。<span class="sm">供不供都好，心到了就行。</span>',
@@ -635,20 +752,40 @@ function beiTally(r) {
   return `${cnNum(n)}杯里，` + ['holy', 'laugh', 'yin'].filter(k => c[k]).map(k => `${cnNum(c[k])}个${BEI_NAME[k]}`).join('、') + '。';
 }
 // 杯帖：按最后那一组来讲
-function beiHtml(res, topic) {
-  const n = res.length, c = { holy: 0, laugh: 0, yin: 0 }; res.forEach(k => c[k]++);
+function beiHtml(res, topic, knot, feel) {
+  const M = WX.MAZU, n = res.length, c = { holy: 0, laugh: 0, yin: 0 }; res.forEach(k => c[k]++);
+  const mx = Math.max(c.holy, c.laugh, c.yin), tops = ['holy', 'laugh', 'yin'].filter(k => c[k] === mx);
   let L;
-  if (n === 1 && res[0] === 'holy') { const h = WX.MAZU.holy[0]; L = [...h[pickFresh('mazu1', h.length, 1)]]; L[0] = '圣杯'; }
-  else if (n === 1) { const o = WX.MAZU.one[res[0]]; L = o[pickFresh('mazuO' + res[0], o.length, 1)]; }
-  else if (c.holy === n) { const S = WX.MAZU.streak; L = S[pickFresh('mazuS', S.length, 1)].map(x => x.replace(/\{n\}/g, cnNum(n))); }
-  else {
-    const mx = Math.max(c.holy, c.laugh, c.yin), tops = ['holy', 'laugh', 'yin'].filter(k => c[k] === mx);
-    L = WX.MAZU.mix[tops.length === 1 ? tops[0] : 'even'];
-  }
+  if (n === 1 && res[0] === 'holy') { const h = M.holy[0]; L = [...h[pickFresh('mazu1', h.length, 1)]]; L[0] = '圣杯'; }
+  else if (n === 1) { const o = M.one[res[0]]; L = o[pickFresh('mazuO' + res[0], o.length, 1)]; }
+  else if (c.holy === n) { const S = M.streak; L = S[pickFresh('mazuS', S.length, 1)].map(x => x.replace(/\{n\}/g, cnNum(n))); }
+  else L = M.mix[tops.length === 1 ? tops[0] : 'even'];
   const [ttl, a, b, c2, d, note] = L;
-  const T = WX.MAZU.topic[topic.k] || [], tn = T.length ? T[pickFresh('mazuT' + topic.k, T.length, 1)] : '';
-  const row = n > 1 ? `<div class="beiRow">${res.map(k => `<span class="${k}">${BEI_SHORT[k]}</span>`).join('')}</div>` : '';
-  return `<h4>${esc(ttl)}</h4>${row}<div class="poem">${esc(a)}<br>${esc(b)}<br>${esc(c2)}<br>${esc(d)}</div><h5>杯意</h5><p>${esc(note)}</p>${tn ? `<h5>所问 · ${esc(topic.k)}</h5><p>${esc(tn)}</p>` : ''}<p class="dim">圣杯：一平一凸，应允。笑杯：两个平面朝天，笑而不答。阴杯：两个凸面朝天，暂不允。</p><span class="seal">妈祖庙 · 丸嬷</span>`;
+  // 白话的顺缓：圣杯最多为顺；笑杯最多是"答在你心"；其余（阴杯最多、几种一样多）为缓
+  const dir = tops.length === 1 && tops[0] === 'holy' ? 'up' : tops.length === 1 && tops[0] === 'laugh' ? 'laugh' : 'down';
+  const med = !!(knot && knot.both) || (!knot && topic.k === '身体');
+  const lead = med ? '身子的事，妈祖只管安心，病交给大夫。你求的这几杯，是求一个心定。'
+    : dir === 'up' ? `妈祖这回是应了的。拿它照你${kk(knot)}——`
+      : dir === 'laugh' ? `妈祖笑而不答，是把答案留给你：${kk(knot)}怎么办，你心里先冒出来的那个念头，多半就是了。`
+        : `妈祖这回没急着点头，不是不疼你。拿它照你${kk(knot)}——`;
+  const BR2 = WX.BEIREAD, signs = [BR2.count(n)];
+  if (n >= 2 && c.holy === n) signs.push(BR2.allHoly);
+  else {
+    signs.push(BR2.first[res[0]]);
+    if (n >= 2) signs.push(BR2.last[res[n - 1]]);
+    const flips = res.filter((k, i) => i && k !== res[i - 1]).length;
+    if (n >= 4 && flips >= n - 1) signs.push(BR2.flip);
+    else if (n >= 3 && c.yin >= 2 && c.holy) signs.push(BR2.manyYin);
+    else if (n >= 3 && c.laugh >= 2) signs.push(BR2.manyLaugh);
+  }
+  const row = `<div class="beiRow">${res.map(k => `<span class="${k}">${BEI_SHORT[k]}<small>${M.sym[k]}</small></span>`).join('')}</div>`;
+  const tally = n > 1 ? `<p class="src">${cnNum(n)}杯：${['holy', 'laugh', 'yin'].filter(k => c[k]).map(k => `${M.name[k]}${cnNum(c[k])}`).join('，')}。平为阳⚊，凸为阴⚋。</p>` : `<p class="src">平为阳⚊，凸为阴⚋。</p>`;
+  return `<h4>${esc(ttl)}</h4>${row}${tally}<div class="poem">${esc(a)}<br>${esc(b)}<br>${esc(c2)}<br>${esc(d)}</div>
+    <h5>杯意</h5><p>${esc(note)}</p>
+    <h5>老例</h5><p class="dim">${esc(M.laoli)}</p>
+    <div class="divi"></div>
+    ${baihua({ topic, feel, knot, dir: dir === 'up' ? 'up' : 'down', lead, signs: signs.map(esc) })}
+    <span class="seal">妈祖庙 · 丸嬷</span>`;
 }
 // 掷到满意为止：选杯数 → 掷 → 再掷 / 就这样；返回最后一组
 async function beiLoop(id, o = {}) {
@@ -668,8 +805,8 @@ async function beiLoop(id, o = {}) {
   E.viewTo(.5, .5, 1, 1);
   return last;
 }
-async function beiSheet(id, res, topic, acts) {
-  const sh = ui.sheet([{ cls: 'jie', folds: 3, html: beiHtml(res, topic) }]);
+async function beiSheet(id, res, topic, acts, knot, feel) {
+  const sh = ui.sheet([{ cls: 'jie', folds: 3, html: beiHtml(res, topic, knot, feel) }]);
   await sh.open(0); ui.guard(id);
   const c = await sh.addActs(acts); ui.guard(id);
   await sh.close(); ui.guard(id);
@@ -679,6 +816,8 @@ async function mazu(id) {
   const H = '丸嬷';
   await ui.say(H, '来啦。先在妈祖面前站好。<span class="sm">（潮汕话）</span>', { voice: 'A01', face: false }); ui.guard(id);
   let topic = await askTopic('mazu', '心里同妈祖讲：你是谁，住哪里，想问什么事。<span class="sm">问的是哪一类？</span>', 'A02'); ui.guard(id);
+  const feel = await askFeel('mazu', id, '这件事搁在你心里，更像哪一种？<span class="sm">同阿嬷讲，阿嬷不笑你。</span>');
+  const knot = await askKnot('mazu', id, topic, '这桩心事，系在哪一处？<span class="sm">点一个，阿嬷替你同妈祖讲。</span>'); ui.guard(id);
   // 合掌：灵粒飞到妈祖像前
   ui.hush();
   const statue = E.at(.22, .32, .05);
@@ -688,7 +827,7 @@ async function mazu(id) {
   A.play('bell', { vol: .5, wet: .7 }); A.synth.hum(.1, 110);
   E.light(0, .22, .32, .15, 0, '#ffb070'); await E.tween(1.6, k => E.lightI(0, Math.sin(k * Math.PI) * .8)); ui.guard(id);
   const last = await beiLoop(id); ui.guard(id);
-  await beiSheet(id, last.res, topic, [['收好了']]);
+  await beiSheet(id, last.res, topic, [['收好了']], knot, feel);
   await ui.veil(async () => { R.clearProps(E); E.viewTo(.5, .5, 1, .01); ui.personScene('mazu'); await scene('mazu_def'); }, 'dark', 500); ui.guard(id);
   await ending('mazu', id, {
     topic, pouchLine: '来，阿嬷给你一个锦囊，拉开看看。', pouchVoice: 'A08', seal: '妈祖庙 · 丸嬷', afterKit: '收好啦，比掷多少杯都灵。', afterKitVoice: 'A09',
@@ -771,7 +910,7 @@ function solarDate(b) {
 
 // ── 八字规则 ──
 const WXG = { 甲: '木', 乙: '木', 丙: '火', 丁: '火', 戊: '土', 己: '土', 庚: '金', 辛: '金', 壬: '水', 癸: '水', 寅: '木', 卯: '木', 巳: '火', 午: '火', 辰: '土', 戌: '土', 丑: '土', 未: '土', 申: '金', 酉: '金', 亥: '水', 子: '水' };
-const WXC = { 木: '#2f6a3c', 火: '#a8281c', 土: '#86561a', 金: '#6e5a34', 水: '#26467a' }; // 纸上墨色（命帖改成和其它解读纸一样的白纸墨字）
+const WXC = { 木: 'inherit', 火: 'inherit', 土: 'inherit', 金: 'inherit', 水: 'inherit' }; // 2.3：八字一律用纸上墨色，不分五行上色
 const SHENG = { 木: '火', 火: '土', 土: '金', 金: '水', 水: '木' }, KE = { 木: '土', 土: '水', 水: '火', 火: '金', 金: '木' };
 const MOTHER = Object.fromEntries(Object.entries(SHENG).map(([a, b]) => [b, a]));
 const YANG = new Set(['甲', '丙', '戊', '庚', '壬']);
@@ -811,45 +950,65 @@ function mingHtml(z, b) {
   const calc = b.unk ? `出生时辰不详：只排年、月、日三柱，时柱空着，不编造。`
     : `${b.cal === 'lunar' ? `农历${b.leap ? '闰' : ''}${b.date.slice(5).replace('-', '月')}日 → 公历 ${z.y}年${z.m}月${z.d}日<br>` : ''}钟表时间 <b>${z.y}-${pad2(z.m)}-${pad2(z.d)} ${esc(b.time)}</b>（${esc(b.cityName)}${dst ? '，当年夏令时，已减一小时' : ''}）<br>经度 ${b.lon.toFixed(2)}°，修正 ${Math.round(b.lon * 4 - z.utc.offset) >= 0 ? '+' : ''}${Math.round(b.lon * 4 - z.utc.offset)} 分；均时差 ${z.tst.eot >= 0 ? '+' : ''}${z.tst.eot.toFixed(1)} 分<br>真太阳时 <b>${z.tst.y}-${pad2(z.tst.m)}-${pad2(z.tst.d)} ${pad2(z.tst.h)}:${pad2(z.tst.mi)}</b> · 子时${(b.zi || 1) == 1 ? '23 点换日' : '0 点换日'}`;
   return `<h4>命 帖</h4><div class="meta">${esc(b.sex)}命 · 生肖${esc(z.lunar.getYearShengXiao())} · ${esc(z.lunar.toString())}</div>
-    <div class="pillars">${z.cols.map((c, i) => `<div class="pl"><small>${c[0]}</small><div class="gz" data-i="${i}">${[...c[1]].map(ch => `<span style="color:${WXC[WXG[ch]] || '#ffe9b0'}">${ch}</span>`).join('<br>')}</div><small>${esc(c[2])}</small><small>${esc(c[3])}</small></div>`).join('')}</div>
+    <div class="pillars">${z.cols.map((c, i) => `<div class="pl"><small>${c[0]}</small><div class="gz" data-i="${i}">${[...c[1]].map(ch => `<span style="color:${WXC[WXG[ch]] || 'inherit'}">${ch}</span>`).join('<br>')}</div><small>${esc(c[2])}</small><small>${esc(c[3])}</small></div>`).join('')}</div>
     <div class="wx">${Object.entries(z.cnt).map(([k2, n]) => `<span style="color:${WXC[k2]}">${k2} ${n}</span>`).join('')}</div>
-    <p style="text-align:center">日主 <b>${z.dm}${z.dEl}</b> · ${z.strong === '旺' ? '偏旺' : z.strong === '弱' ? '偏弱' : '近中和'}${Object.entries(z.cnt).filter(x => !x[1]).map(x => ' · 缺' + x[0]).join('')}</p>
+    <p style="text-align:center">日主 <b>${z.dm}${z.dEl}</b> · ${z.strong === '旺' ? '偏旺' : z.strong === '弱' ? '偏弱' : '近中和'}${Object.entries(z.cnt).filter(x => !x[1]).map(x => ' · 缺' + x[0]).join('')} · 喜用 <b>${z.xi}</b></p>
     <p style="font-size:.84em;text-align:center;opacity:.85">${esc(z.yun.getStartYear() + '年' + z.yun.getStartMonth() + '月' + z.yun.getStartDay() + '天后起运')}<br>大运：${esc(z.dys.join('、'))}</p>
-    <div class="calc">${calc}</div>`;
+    <div class="calc">${calc}<br>年柱以立春交节为界，月柱以十二节为界，交节时刻按天文历算到分钟。</div>`;
 }
-// 批命
-function piHtml(z, topic, feel) {
-  const X = WX.XIANG, el = X.el[z.xi];
-  return `<h4>批 命</h4>
-    ${'<h5>观其来意</h5>'}<p>${esc(X.topic[topic.k])}${feel ? esc(X.feel[feel.k]) : ''}</p>
+// 2.1 相馆的帖：上一张命帖（四柱、十神、纳音、五行、大运），下一张测字 + 白话
+function xiangDir(z) {
+  if (z.strong === '旺') return 'up';
+  if (z.strong === '弱') return 'down';
+  return ['食神', '正财', '正官', '正印', '比肩', '偏财'].includes(z.ss) ? 'up' : 'down';
+}
+// 八字里哪一行最多、缺哪一行（时辰不详时只说多的，不说缺）
+function wxLine(z, b) {
+  const E2 = Object.entries(z.cnt), mx = Math.max(...E2.map(x => x[1])), many = E2.find(x => x[1] === mx);
+  const lack = E2.filter(x => !x[1]).map(x => x[0]);
+  const a = mx >= 3 ? WX.WXMANY[many[0]].replace('{n}', cnNum(mx)) : '';
+  const l = b.unk ? '' : lack.length ? WX.WXLACK[lack[0]] : WX.WXLACK.none;
+  return esc(a + l);
+}
+function piCeziPapers(z, b, topic, knot, rd, feel) {
+  const X = WX.XIANG, el = X.el[z.xi], dir = xiangDir(z);
+  const med = !!(knot && knot.both) || (!knot && topic.k === '身体');
+  const zEl = Object.keys(WX.ZI5).find(e => WX.ZI5[e].includes(rd.ch));
+  const ming = z.strong === '旺' ? `你是${z.dm}${z.dEl}日主，命里自身有力。${kk(knot)}，你扛得起，也推得动，要防的是一个人闷头使劲。`
+    : z.strong === '弱' ? `你是${z.dm}${z.dEl}日主，命里身弱。${kk(knot)}，一个人硬扛不来，得借人的力，开口求人不丢人。`
+      : dir === 'up' ? `你是${z.dm}${z.dEl}日主，命里不偏不倚，今年${z.ss}当头，${kk(knot)}是能往前走一步的。` : `你是${z.dm}${z.dEl}日主，命里不偏不倚，今年${z.ss}当头，${kk(knot)}宜稳不宜冲。`;
+  const ziLine = `你挑的是「${esc(rd.ch)}」，又亲手写了一遍。字从你命里喜的${esc(z.xi)}行来，是给你补的那一口气：这阵子做这件事，记着往${esc(z.xi)}上靠。`;
+  const cz = `<h4>测 字</h4>
+    <div class="bigzi">${esc(rd.ch)}</div>
+    ${zEl ? `<p class="src">「${esc(rd.ch)}」属${zEl}，从你命里喜用的${esc(z.xi)}行取来。</p>` : ''}
+    <h5>拆字</h5>${rd.sec.head}${rd.sec.struct}
+    <h5>看笔</h5>${rd.sec.hand}
     <h5>命局</h5><p>${esc(X.dm[z.dm])}</p><p>${esc(X.strong[z.strong])}</p>
     <h5>流年 · ${esc(z.nowYear)}</h5><p>今年天干为${esc(z.yg)}，于你${esc(X.ss[z.ss])}</p>
     <h5>宜</h5><p>命里喜<b>${z.xi}</b>：颜色宜${esc(el.c)}，方位宜${esc(el.dir)}，做事宜在${esc(el.t)}。${esc(el.act)}。</p>
-    <h5>断</h5><p>${esc(X.close[topic.k])}</p>
-    <div class="poem" style="margin-top:1em">${esc(pick(X.gatha))}</div>
+    <div class="divi"></div>
+    ${baihua({ topic, feel, knot, dir, lead: med ? esc(`你是${z.dm}${z.dEl}日主。身子的事听大夫的，我这儿只看心气。`) : `落到你${kk(knot)}上——`, signs: [med ? '' : ming, wxLine(z, b), esc(WX.SSKNOT[z.ss] || ''), ziLine] })}
     <span class="seal">相馆 · 玄微</span>`;
+  return [{ cls: 'ming', folds: 3, html: mingHtml(z, b) }, { cls: 'jie', folds: 4, html: cz }];
 }
-
-// 八字 + 测字合成一张批命帖
-function piCeziHtml(z, topic, feel, rd) {
-  const X = WX.XIANG, el = X.el[z.xi];
-  const cols = z.cols.map(c => `${esc(String(c[0]).replace('柱', ''))} ${esc(c[1])}`).join('　');
-  return `<h4>测 字</h4>
-    <div class="bigzi">${esc(rd.ch)}</div>
-    <h5>观其来意</h5><p>${esc(X.topic[topic.k])}${feel ? esc(X.feel[feel.k]) : ''}</p>
-    <h5>拆字</h5>${rd.sec.head}${rd.sec.struct}
-    <h5>看笔</h5>${rd.sec.hand}
-    <h5>字从命里来</h5><p class="dim">${cols}</p><p>${esc(X.dm[z.dm])}</p><p>${esc(X.strong[z.strong])}</p>
-    <h5>流年 · ${esc(z.nowYear)}</h5><p>今年天干为${esc(z.yg)}，于你${esc(X.ss[z.ss])}</p>
-    <h5>宜</h5><p>命里喜<b>${z.xi}</b>：颜色宜${esc(el.c)}，方位宜${esc(el.dir)}，做事宜在${esc(el.t)}。${esc(el.act)}。</p>
-    <h5>断</h5><p>${esc(X.close[topic.k])}</p><p>${esc(rd.sec.close)}</p>
-    <div class="poem" style="margin-top:1em">${esc(pick(X.gatha))}</div>
-    <span class="seal">相馆 · 玄微</span>`;
+// 先展开命帖（四柱一柱一柱显出来），再展开测字帖
+async function xiangSheet(id, z, b, topic, knot, rd, acts, feel) {
+  const sh = ui.sheet(piCeziPapers(z, b, topic, knot, rd, feel));
+  await sh.open(0); ui.guard(id);
+  const gz = [...sh.papers[0].querySelectorAll('.gz')];
+  for (const g of gz) { g.classList.add('in'); A.synth.tick(.06, 1200); await sleep(ui.rm ? 5 : 450); }
+  A.play('bell', { vol: .4, wet: .7 });
+  ui.brief('玄微先生', `四柱排出来了。日主${z.dm}${z.dEl}，喜${z.xi}。<span class="sm">往下翻，是你写的那个字。</span>`, 3600, { face: false });
+  await sleep(ui.rm ? 10 : 1800); ui.guard(id);
+  await sh.open(1); ui.guard(id);
+  const c = await sh.addActs(acts); ui.guard(id);
+  ui.hush();
+  await sh.close(); ui.guard(id);
+  return c;
 }
-// "从你的八字里，我看到了几个字"：随机几个字浮在空中，挑一个
-const ZI_POOL = [...'安明和志信吉望达守思好林美秋初时晴恒悦宁念顺定晨星意恩花路家善德'];
-function pickZi(id) {
-  const zs = []; const pool = [...ZI_POOL];
+// 取字：按喜用五行，从偏旁属该行的字里取五个（不再随机抓字）
+function pickZi(id, xi) {
+  const zs = []; const pool = [...(WX.ZI5[xi] || WX.ZI5['土'])];
   while (zs.length < 5) zs.push(pool.splice((rnd() * pool.length) | 0, 1)[0]);
   const w = document.createElement('div'); w.className = 'ziPick';
   const pos = [[22, 30], [70, 26], [46, 44], [20, 60], [74, 58]];
@@ -881,8 +1040,8 @@ async function xiang(id) {
   await sleep(ui.rm ? 10 : 1600); ui.guard(id);
   const topic = await askTopic('xiang', '算命这事儿，先得知道你为什么来。', 'X02'); ui.guard(id);
   await ui.say(H, WX.XIANG.topic[topic.k]); ui.guard(id);
-  const feel = await askFeel('xiang', '那这件事搁在你心里，更像哪一种？'); ui.guard(id);
-  await ui.say(H, WX.XIANG.feel[feel.k], { face: 'grave', after: 'def' }); ui.guard(id);
+  const feel = await askFeel('xiang', id, '那这件事搁在你心里，更像哪一种？');
+  const knot = await askKnot('xiang', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
   await ui.say(H, '我大概听明白了。把生辰报给我。', { voice: 'X03' }); ui.guard(id);
   await ui.say(H, '今天给你测一个字。字不凭空来——先排你的生辰，我从你命里取几个字给你挑。', { face: false }); ui.guard(id);
   ui.hush(); E.emit(1, null, new E.THREE.Vector3()); E.lightI(0, 0);
@@ -899,24 +1058,21 @@ async function xiang(id) {
   await sleep(ui.rm ? 10 : 2600); ui.guard(id);
   await ui.veil(async () => { R.clearProps(E); E.viewTo(.5, .5, 1, .01); ui.personScene('xiang'); await scene('xiang_def'); }, 'dark', 600); ui.guard(id);
   await ui.say(H, '（摘下墨镜）嗯。我看到了一些东西。你听我慢慢说。', { voice: 'X06', face: 'grave' }); ui.guard(id);
-  const rd = await cezi(id, topic); ui.guard(id);
-  const sh2 = ui.sheet([{ cls: 'jie', folds: 4, html: piCeziHtml(z, topic, feel, rd) }]);
-  await sh2.open(0); ui.guard(id);
-  await sh2.addActs([['受教了']]); ui.guard(id);
-  await sh2.close(); ui.guard(id);
-  await ui.say(H, '命是一张地图，路还得你自己走。', { voice: 'X07' }); ui.guard(id);
+  const rd = await cezi(id, topic, z); ui.guard(id);
+  await xiangSheet(id, z, b, topic, knot, rd, [['受教了']], feel); ui.guard(id);
+  await ui.say(H, '八字是天给的，字是你自己挑、自己写的。两样对上了，话就不会说偏。'); ui.guard(id);
   await ending('xiang', id, {
-    topic, pouchLine: '最后，给你一个锦囊。里头是这几天就能做的一件事。', pouchVoice: 'X08', seal: '相馆 · 玄微',
+    topic, pouchLine: '最后，给你一个锦囊。', seal: '相馆 · 玄微',
     lampLine: '书案上这盏灯，陪我看了几十年的命书。你要愿意，替自己供一盏。',
     bye: '慢走。哪天想聊，茶还是热的。', byeVoice: 'X09',
   });
 }
 
 // ═════════ 相馆 · 测字（八字之后：先生从八字里看出几个字 → 挑一个 → 写 → 和八字合成一张帖）═════════
-async function cezi(id, topic) {
+async function cezi(id, topic, z) {
   const H = '玄微先生';
-  await ui.say(H, '从你的八字里，我看出几个字来。<span class="sm">挑一个你看着顺眼的。</span>', { face: false, wait: false }); ui.guard(id);
-  const ch = await pickZi(id); ui.guard(id);
+  await ui.say(H, `你命里喜${z.xi}。我从${z.xi}行的字里取了五个。<span class="sm">挑一个你看着顺眼的。</span>`, { face: false, wait: false }); ui.guard(id);
+  const ch = await pickZi(id, z.xi); ui.guard(id);
   await ui.say(H, `「${ch}」。好。把它写下来，心里想着那件事，随手写，<em>不用写好看</em>。`, { face: false }); ui.guard(id);
   ui.hush();
   // 写字时桌面不要随镜头漂移（俯拍桌面的深度图一漂就像横向一伸一缩）
@@ -925,7 +1081,7 @@ async function cezi(id, topic) {
   A.play('bell', { vol: .35, wet: .7 });
   const rd = await CZ.read(res, topic, { ch }); ui.guard(id);
   await ui.veil(async () => { E.viewTo(.5, .5, 1, .01); ui.personScene('xiang'); await scene('xiang_def'); }, 'dark', 500); ui.guard(id);
-  await ui.say(H, `嗯，「${ch}」。八字和这个字，我放在一起给你说。`, { face: 'grave', after: 'def' }); ui.guard(id);
+  await ui.say(H, `嗯，「${ch}」。先给你看命帖，再说这个字。`, { face: 'grave', after: 'def' }); ui.guard(id);
   return rd;
 }
 
@@ -964,13 +1120,39 @@ function wheelTwinkle(cv) {
   requestAnimationFrame(st);
 }
 // 星与牌（ch 为空＝只看牌）
-function starHtml(ch, topic, cards) {
-  const X = WX.XING;
-  const cardTxt = cards.map((c, i) => `<h5>${esc(X.pos[i])} · ${esc(WX.MAJOR[c.n][0])}${c.r ? '（逆）' : ''}</h5><p>${esc(X.card[c.n][c.r ? 1 : 0])}</p>`).join('');
+function starHtml(ch, topic, cards, knot, b, feel) {
+  const X = WX.XING, M = WX.MAJOR;
+  const dg = o => `${Math.floor(o.deg)}°${pad2(Math.floor((o.deg % 1) * 60))}′`;
+  const sky = [];
+  if (ch) {
+    sky.push(ch.sunSure ? `太阳 · ${ch.sun.sign} ${ch.timeKnown ? dg(ch.sun) : ""}`.trim() : `太阳 · ${ch.sunRange.join('或')}（当日交宫）`);
+    sky.push(ch.moonSure ? `月亮 · ${ch.moon.sign} ${ch.timeKnown ? dg(ch.moon) : ''}`.trim() : `月亮 · ${ch.moonRange.join('或')}（时辰不详，当日跨宫）`);
+    if (ch.asc) sky.push(`上升 · ${ch.asc.sign} ${dg(ch.asc)}　下降 · ${ch.desc.sign}`);
+    else sky.push('上升 · 时辰不详，不排');
+  }
+  const when = b ? `${esc(b.date.replace(/-/g, '.'))} ${b.unk ? '时辰不详' : esc(b.time)} · ${esc(b.cityName)}` : '';
+  const dir = cards[2] && cards[2].r ? 'down' : 'up';
+  const g = cards[2], gn = g ? `「${esc(M[g.n][0])}」${g.r ? '逆位' : '正位'}` : '';
+  const med = !!(knot && knot.both) || (!knot && topic.k === '身体');
+  const lead = med ? `身子的事，星和牌都不断，它们照的是你的心：${dir === 'up' ? '心可以松一松。' : '心先慢下来。'}`
+    : `${dir === 'up' ? '指引这一张，是在往前推你一把' : '指引这一张，是叫你慢下来'}。拿它照你${kk(knot)}——`;
+  const signs = [];
+  if (ch) {
+    const ZE = WX.ZODIAC_EL;
+    if (ch.sunSure && ch.moonSure) {
+      const se = ZE[ch.sun.sign], me = ZE[ch.moon.sign];
+      signs.push(esc(`太阳在${ch.sun.sign}，月亮在${ch.moon.sign}——${se === me ? WX.SUNMOON.same : WX.SUNMOON[se + me]}${X.moon[ch.moon.sign].replace(/^月亮在.+?：/, '')}`));
+    } else signs.push(esc(X.sun[ch.sunSure ? ch.sun.sign : ch.sunRange[0]]) + (ch.moonSure ? esc(X.moon[ch.moon.sign]) : ''));
+  }
+  if (ch && ch.asc) signs.push(esc(X.asc[ch.asc.sign]) + (topic.k === '姻缘' ? esc(X.desc[ch.desc.sign]) : ''));
+  cards.forEach((c, i) => signs.push(`${esc(X.pos[i])}那张是${esc(X.card[c.n][c.r ? 1 : 0])}`));
+  const spread = cards.map((c, i) => `<p><b>${esc(X.pos[i])} · ${esc(M[c.n][0])}</b> <span class="en">${esc(M[c.n][1])}</span> · ${c.r ? '逆位' : '正位'}<br><span class="dim">${esc(c.r ? M[c.n][3] : M[c.n][2])}</span></p>`).join('');
   return `<h4>星 与 牌</h4>
-    ${ch ? `<h5>你的天空</h5><p>${esc(ch.sunSure ? X.sun[ch.sun.sign] : X.sun[ch.sunRange[0]])}</p><p>${esc(ch.moonSure ? X.moon[ch.moon.sign] : '')}</p>${ch.asc ? `<p>${esc(X.asc[ch.asc.sign])}${esc(X.desc[ch.desc.sign])}</p>` : ''}` : ''}
-    ${cardTxt}
-    <h5>星光的话</h5><p>${esc(X.close[topic.k])}</p>
+    ${ch ? `<h5>天象</h5>${when ? `<p class="src">${when}　回归黄道，按天文历推算</p>` : ''}<div class="sky">${sky.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
+    <h5>牌阵 · 三张大阿尔卡那</h5>${spread}<p class="src">牌义依韦特体系（Rider-Waite）。</p>
+    <div class="divi"></div>
+    ${baihua({ topic, feel, knot, dir, lead, signs })}
+    <div class="poem" style="margin-top:1em">${esc(pick(X.close))}</div>
     <span class="seal">星殿 · 夜鹭</span>`;
 }
 // 星盘展示（完整流程和直达共用）
@@ -1004,8 +1186,8 @@ async function xing(id) {
   await sleep(ui.rm ? 10 : 1200); ui.guard(id);
   const topic = await askTopic('xing', '今晚，是什么让你抬头看天？', 'Y02'); ui.guard(id);
   await ui.say(H, WX.XING.topic[topic.k]); ui.guard(id);
-  const feel = await askFeel('xing', '它在你心里，是什么样子的？'); ui.guard(id);
-  await ui.say(H, WX.XING.feel[feel.k], { face: 'grave', after: 'def' }); ui.guard(id);
+  const feel = await askFeel('xing', id, '它在你心里，是什么样子的？');
+  const knot = await askKnot('xing', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
   await ui.say(H, '告诉我你出生的时刻和地方，我替你找回那一晚的天空。', { voice: 'Y03' }); ui.guard(id);
   ui.hush(); E.lightI(0, 0);
   const b = await birthForm('xing'); ui.guard(id);
@@ -1031,14 +1213,14 @@ async function xing(id) {
   ui.hush();
   await sleep(ui.rm ? 10 : 1200);
   await t.lift();
-  const rHtml = starHtml(ch, topic, t.cards);
+  const rHtml = starHtml(ch, topic, t.cards, knot, b, feel);
   const sh = ui.sheet([{ cls: 'jie', folds: 3, html: rHtml }]);
   sh.el.style.paddingTop = '42%';
   await sh.open(0); ui.guard(id);
   await sh.addActs([['我记住了']]); ui.guard(id);
   await sh.close(); await t.close(); ui.guard(id);
   await ui.veil(async () => { R.clearProps(E); E.viewTo(.5, .5, 1, .01); ui.personScene('xing'); await scene('xing_def'); }, 'dark', 600); ui.guard(id);
-  await ui.say(H, '星星不替你决定方向，只把来路照亮一点。', { voice: 'Y09' }); ui.guard(id);
+  await ui.say(H, '那一晚的天空，就是这个样子。三张牌，也是你自己抽的。'); ui.guard(id);
   await ending('xing', id, {
     topic, pouchLine: '最后，带一个锦囊走。', pouchVoice: 'Y10', seal: '星殿 · 夜鹭',
     lampLine: '穹顶下有一片星灯。想供一盏，留在这里吗？',
@@ -1085,15 +1267,19 @@ const backToHall = () => ui.veil(() => hall(false, true), 'dark', 600);
 async function quickQian(id) {
   await quickPrep('dadian', id, 'dadian_def', true);
   let topic = await askTopic('dadian', '直接求签。这回心里问的是哪一类？', null, { noDesc: true }); ui.guard(id);
+  let feel = await askFeel('dadian', id, '这件事搁在你心里，更像哪一种？');
+  let knot = await askKnot('dadian', id, topic, '这桩心事，系在哪一处？<span class="sm">还是不用说出口。</span>'); ui.guard(id);
   for (; ;) {
     await ui.veil(async () => { ui.noPerson(); R.clearProps(E); E.viewTo(.5, .5, 1, .01); await scene('dadian_cu'); }, 'dark', 400); ui.guard(id);
     const n = await shakeQian(id, { line: '捧起签筒，摇到有一支签跳出来。', tagMs: 1800 });
     A.play('paper', { vol: .8 });
-    const c = await qianSheet(id, n, topic, [['再摇一支'], ['换个问题'], ['回中堂']]);
+    const c = await qianSheet(id, n, topic, [['再摇一支'], ['换个问题'], ['回中堂']], knot, feel);
     if (c === 2) return backToHall();
     if (c === 1) {
       await ui.veil(async () => { R.clearProps(E); E.viewTo(.5, .5, 1, .01); ui.personScene('dadian'); await scene('dadian_def'); }, 'dark', 400); ui.guard(id);
       topic = await askTopic('dadian', '这回问哪一类？', null, { noDesc: true }); ui.guard(id);
+      feel = await askFeel('dadian', id, '这件事搁在你心里，更像哪一种？');
+      knot = await askKnot('dadian', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
     }
   }
 }
@@ -1101,9 +1287,13 @@ async function quickQian(id) {
 // 选"要连几个圣杯"：1–9；直达里多一个"不限，随便掷"
 async function quickBei(id) {
   await quickPrep('mazu', id, 'mazu_cu', false);
+  const topic = await askTopic('mazu', '直接掷杯。心里问的是哪一类？', null, { noDesc: true }); ui.guard(id);
+  const feel = await askFeel('mazu', id, '这件事搁在你心里，更像哪一种？<span class="sm">同阿嬷讲，阿嬷不笑你。</span>');
+  const knot = await askKnot('mazu', id, topic, '这桩心事，系在哪一处？<span class="sm">点一个，阿嬷替你同妈祖讲。</span>'); ui.guard(id);
+  ui.hush();
   for (; ;) {
     const last = await beiLoop(id, { scene: false }); ui.guard(id);
-    const c = await beiSheet(id, last.res, { k: '心事' }, [['再求一回'], ['回中堂']]);
+    const c = await beiSheet(id, last.res, topic, [['再求一回'], ['回中堂']], knot, feel);
     if (c === 1) return backToHall();
     R.clearProps(E); E.viewTo(.5, .5, 1, .6);
   }
@@ -1116,7 +1306,7 @@ async function superLuck(id, n) {
   A.play('gong', { vol: .6, wet: .6 }); A.play('chime2', { vol: .9, wet: .7, delay: .5 }); A.synth.glint(.16, 1046); setTimeout(() => A.synth.glint(.12, 1568), 600);
   for (let i = 0; i < 8; i++) setTimeout(() => E.burst(4, 'spark', E.air(.15 + rnd() * .7, .25 + rnd() * .45, 1.1), { rate: 18, dur: .4, speed: .5 }), i * 180);
   E.shake(.006);
-  ui.brief('丸嬷', `${cnNum(n)}个圣杯连着来！妈祖连连点头，超级好运，心想的事放胆去做！`, 4200, { face: false });
+  ui.brief('丸嬷', `${cnNum(n)}个圣杯连着来！妈祖连连点头，难得一见。`, 4200, { face: false });
   await ui.tapOrWait(ui.rm ? 10 : 5000); ui.guard(id);
   s.classList.remove('on'); setTimeout(() => s.remove(), 900);
 }
@@ -1126,7 +1316,8 @@ async function quickBazi(id) {
   const H = '玄微先生';
   await quickPrep('xiang', id, 'xiang_def', true);
   let topic = await askTopic('xiang', '算命这事儿，先得知道你为什么来。', 'X02', { noDesc: true }); ui.guard(id);
-  if (WX.XIANG.topic[topic.k]) { await ui.say(H, WX.XIANG.topic[topic.k]); ui.guard(id); }
+  let feel = await askFeel('xiang', id, '那这件事搁在你心里，更像哪一种？');
+  let knot = await askKnot('xiang', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
   await ui.say(H, '我大概听明白了。把生辰报给我。', { voice: 'X03' }); ui.guard(id);
   await ui.say(H, '今天给你测一个字。字不凭空来——先排你的生辰，我从你命里取几个字给你挑。', { face: false }); ui.guard(id);
   ui.hush(); E.lightI(0, 0);
@@ -1136,13 +1327,10 @@ async function quickBazi(id) {
   for (; ;) {
     ui.hush();
     if (first) { first = false; await ui.say(H, '（摘下墨镜）嗯。我看到了一些东西。你听我慢慢说。', { voice: 'X06', face: 'grave' }); ui.guard(id); }
-    const rd = await cezi(id, topic); ui.guard(id);
-    const sh2 = ui.sheet([{ cls: 'jie', folds: 4, html: piCeziHtml(z, topic, null, rd) }]);
-    await sh2.open(0); ui.guard(id);
-    const c = await sh2.addActs([['再测一个字'], ['换个问题'], ['回中堂']]); ui.guard(id);
-    await sh2.close(); ui.guard(id);
+    const rd = await cezi(id, topic, z); ui.guard(id);
+    const c = await xiangSheet(id, z, b, topic, knot, rd, [['再测一个字'], ['换个问题'], ['回中堂']], feel); ui.guard(id);
     if (c === 2) return backToHall();
-    if (c === 1) { topic = await askTopic('xiang', '这回想看哪一方面？', null, { noDesc: true }); ui.guard(id); }
+    if (c === 1) { topic = await askTopic('xiang', '这回想看哪一方面？', null, { noDesc: true }); ui.guard(id); feel = await askFeel('xiang', id, '那这件事搁在你心里，更像哪一种？'); knot = await askKnot('xiang', id, topic, '这桩心事，系在哪一处？'); ui.guard(id); }
   }
 }
 
@@ -1151,7 +1339,8 @@ async function quickTarot(id) {
   const H = '夜鹭';
   await quickPrep('xing', id, 'xing_def', true);
   let topic = await askTopic('xing', '今晚，是什么让你抬头看天？', 'Y02', { noDesc: true }); ui.guard(id);
-  if (WX.XING.topic[topic.k]) { await ui.say(H, WX.XING.topic[topic.k]); ui.guard(id); }
+  let feel = await askFeel('xing', id, '它在你心里，是什么样子的？');
+  let knot = await askKnot('xing', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
   await ui.say(H, '告诉我你出生的时刻和地方，我替你找回那一晚的天空。', { voice: 'Y03' }); ui.guard(id);
   ui.hush(); E.lightI(0, 0);
   const b = await birthForm('xing'); ui.guard(id);
@@ -1172,7 +1361,7 @@ async function quickTarot(id) {
     ui.hush();
     await sleep(ui.rm ? 10 : 1000);
     await t.lift();
-    const sh = ui.sheet([{ cls: 'jie', folds: 3, html: starHtml(ch, topic, t.cards) }]);
+    const sh = ui.sheet([{ cls: 'jie', folds: 3, html: starHtml(ch, topic, t.cards, knot, b, feel) }]);
     sh.el.style.paddingTop = '42%';
     await sh.open(0); ui.guard(id);
     const c = await sh.addActs([['再抽三张'], ['换个问题'], ['回中堂']]); ui.guard(id);
@@ -1181,10 +1370,13 @@ async function quickTarot(id) {
     if (c === 1) {
       await ui.veil(async () => { R.clearProps(E); E.viewTo(.5, .5, 1, .01); ui.personScene('xing'); await scene('xing_def'); }, 'dark', 400); ui.guard(id);
       topic = await askTopic('xing', '这回想着哪一类事？', null, { noDesc: true }); ui.guard(id);
+      feel = await askFeel('xing', id, '它在你心里，是什么样子的？');
+      knot = await askKnot('xing', id, topic, '这桩心事，系在哪一处？'); ui.guard(id);
     }
   }
 }
 
 const FLOW = { dadian, xiang, mazu, xing };
 window.__T = { R, scene, K, enter, FLOW, hall, run, ending, birthForm, bazi, tarot, QUICK, quickMenu, superLuck, payPanel, cezi, CZ, kitHtml, pickKit, wheelSVG, wheelTwinkle };
-boot();
+boot().catch(e => window.__wxgFatal?.(e, 'boot'));
+})().catch(e => window.__wxgFatal?.(e, 'main'));

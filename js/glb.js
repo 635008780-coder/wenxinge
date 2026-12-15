@@ -5,7 +5,8 @@ import { DRACOLoader } from '../lib/jsm/loaders/DRACOLoader.js';
 const draco = new DRACOLoader(); draco.setDecoderPath('./lib/draco/');
 const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
 const b64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
-const script = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+// 2.0：载入失败或 30 秒没回应就报错（而不是一直等），并允许下次重试
+const script = src => new Promise((res, rej) => { const s = document.createElement('script'); const t = setTimeout(() => { s.remove(); rej(new Error('模型载入超时 ' + src)); }, 30000); s.src = src + '?v=2.0.0'; s.onload = () => { clearTimeout(t); res(); }; s.onerror = () => { clearTimeout(t); s.remove(); rej(new Error('模型没载到 ' + src)); }; document.head.appendChild(s); });
 const cache = {};
 export function loadGLB(name) {
   if (!cache[name]) cache[name] = (async () => {
@@ -15,6 +16,7 @@ export function loadGLB(name) {
     g.scene.updateMatrixWorld(true);
     return g;
   })();
+  cache[name].catch(() => { delete cache[name]; });
   return cache[name];
 }
 export const preload = names => names.forEach(n => loadGLB(n).catch(e => console.warn(n, e)));

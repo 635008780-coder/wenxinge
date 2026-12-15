@@ -524,37 +524,61 @@ export async function bei(E, ui, cfg) {
   E.glowK = 1.8;
   const jq = new THREE.Quaternion();
   const bobF = (dt, t) => {
-    lift = Math.sin(t * 1.6) * .008; shakeX *= Math.pow(.02, dt); for (let r = Math.min(dt, .1); r > 1e-5; r -= 1 / 60) { const h = Math.min(1 / 60, r); vY += ((tgtY - shakeY) * 140 - 7.6 * vY) * h; shakeY += vY * h; if (shakeY > SYU) { shakeY = SYU; vY = Math.min(0, vY); } if (shakeY < -SYD) { shakeY = -SYD; vY = Math.max(0, vY); } } pkCD -= dt; if (onPeak && Math.sign(vY) !== Math.sign(lastV) && Math.abs(lastV) > .9 && pkCD <= 0) { pkCD = .12; onPeak(Math.abs(lastV)); } lastV = vY;
+    lift = Math.sin(t * 1.6) * .008; shakeX *= Math.pow(.02, dt); for (let r = Math.min(dt, .1); r > 1e-5; r -= 1 / 60) { const h = Math.min(1 / 60, r); vY += ((tgtY - shakeY) * 140 - 7.6 * vY) * h; shakeY += vY * h; if (shakeY > SYU) { shakeY = SYU; vY = Math.min(0, vY); } if (shakeY < -SYD) { shakeY = -SYD; vY = Math.max(0, vY); } } pkCD -= dt; if (onPeak && Math.sign(vY) !== Math.sign(lastV) && Math.abs(lastV) > .65 && pkCD <= 0) { pkCD = .2; onPeak(Math.abs(lastV)); } lastV = vY;
     cups.forEach((c, i) => { const h = inHand(i); c.position.copy(h.p).add(V3(0, lift + shakeY * (1 + i * .1) + (i ? 1 : -1) * Math.min(.03, Math.abs(vY) * .012), 0)).addScaledVector(ax, shakeX * (1.15 + i * .2)); jq.setFromAxisAngle(ax, clamp(-vY * .12, -.35, .35) * (i ? -1 : 1)); c.quaternion.copy(jq).multiply(h.q); });
   };
   E.onFrame.add(bobF);
-  // 先在掌心里摇：左右拖、点一下、或者直接晃手机都会摇响；摇够了往上一甩（或点"抛出"）才抛，什么时候抛由你定
+  // 先在掌心里摇：上下拖、点一下、或者直接晃手机都会摇响。
+  // 2.0：摇 2 下就出"抛出"按钮；摇到第 3 下自动抛（不用再找甩的手势）；摇够后猛甩手机或往上一划也能抛
   const hintAt = holdP.clone().add(V3(0, .19, 0));
-  E.hint(hintAt, '上下摇一摇');
-  let swipe = 0, shakes = 0, tossBtn = null, dragY = 0; const NEED = ui.rm || ui.auto ? 1 : 6; // 至少摇 6 下才出"抛出"
+  const MOT = window.DeviceMotionEvent, needPerm = !!(MOT && typeof MOT.requestPermission === 'function') && window.__wxgMotion !== '已允许';
+  E.hint(hintAt, '晃晃手机，或上下拖动');
+  let swipe = 0, shakes = 0, tossBtn = null, permBtn = null, dragY = 0; const NEED = ui.rm || ui.auto ? 1 : 2, AUTO = NEED + 1;
   const thrown = new Promise(res => {
-    let y0 = null, t0 = 0, mx = 0, lastDir = 0, lastClk = 0, alt = 1, finished = false;
+    let y0 = null, t0 = 0, mx = 0, lastDir = 0, lastClk = 0, finished = false, dmLast = 0, dmPrev = 0, dmRise = false;
     const clack = v => { A.hit('bei', { vol: v, rate: 1.15, wet: .1 }); E.kick(.15); };
     const counted = () => {
       shakes++;
       if (shakes === NEED) {
-        E.hint(hintAt, '往上一甩 · 抛出');
+        E.hint(hintAt, '再摇一下 · 或点抛出');
+        permBtn?.remove(); permBtn = null;
         tossBtn = document.createElement('div'); tossBtn.className = 'qbar'; tossBtn.innerHTML = '<button class="opt on">抛 出</button>';
         ui.layer.appendChild(tossBtn); tossBtn.onclick = () => { swipe = 1; go(); };
       }
+      if (shakes >= AUTO) setTimeout(() => { swipe = .9 + rnd() * .3; go(); }, 260); // 第三下：让碰响先出来再抛
     };
     const jiggle = (v = 1) => { vY += 2.6 * v; E.kick(.1); };
-    onPeak = v => { const now = performance.now(); if (now - lastClk > 90) { lastClk = now; clack(.25 + Math.min(.45, v * .12)); counted(); } };
-    const dm = e => { const a = e.accelerationIncludingGravity || e.acceleration; if (!a) return; const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0); if (Math.abs(m - 9.8) > 5) jiggle(.8); };
-    const go = () => { if (finished) return; finished = true; off(); removeEventListener('devicemotion', dm); tossBtn?.remove(); res(); };
+    // 掌心里的杯每颠到顶/底响一声；200ms 内只算一下（以前 90ms + 0.9 的门槛，轻摇常常不算数）
+    onPeak = v => { const now = performance.now(); if (now - lastClk > 200 && now - dmLast > 450) { lastClk = now; clack(.25 + Math.min(.45, v * .12)); counted(); } };
+    // 晃手机：找加速度的峰值，峰值超过 3.2 m/s² 记一下（250ms 冷却）；摇够以后一次猛甩（>16）直接抛
+    const dm = e => {
+      const a = e.acceleration && e.acceleration.x != null ? e.acceleration : null, g = e.accelerationIncludingGravity;
+      let m;
+      if (a) m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+      else if (g && g.x != null) m = Math.abs(Math.hypot(g.x || 0, g.y || 0, g.z || 0) - 9.8);
+      else return;
+      const now = performance.now();
+      if (shakes >= NEED && m > 16) { swipe = clamp(m / 18, .8, 1.5); go(); return; }
+      if (m > dmPrev) dmRise = true;
+      else if (dmRise && dmPrev > 3.2 && now - dmLast > 250) { dmLast = now; dmRise = false; jiggle(Math.min(1.4, .6 + dmPrev / 12)); clack(.3 + Math.min(.4, dmPrev / 30)); lastClk = now; counted(); }
+      else if (m < dmPrev) dmRise = false;
+      dmPrev = m;
+    };
+    const go = () => { if (finished) return; finished = true; off(); removeEventListener('devicemotion', dm); tossBtn?.remove(); permBtn?.remove(); res(); };
     addEventListener('devicemotion', dm);
+    // 苹果手机：加速度要用户点按授权。进门时没授权上的，这里给一个小按钮
+    if (needPerm && !(ui.rm || ui.auto)) {
+      permBtn = document.createElement('div'); permBtn.className = 'qbar'; permBtn.innerHTML = '<button class="opt">开启摇一摇</button>';
+      ui.layer.appendChild(permBtn);
+      permBtn.onclick = e => { e.stopPropagation(); window.__wxgAskMotion?.().then(ok => { if (!permBtn) return; permBtn.remove(); permBtn = null; E.hint(hintAt, ok ? '晃晃手机' : '上下拖动来摇'); }); };
+    }
     const off = drag(ui.stage, {
       down: e => { y0 = e.clientY; t0 = performance.now(); mx = 0; },
       move: (e, dx, dy) => {
         if (y0 == null) return;
         // 上下摇：杯在掌心里上下颠、碰响（像摇签筒那样）
         const now = performance.now();
-        if (shakes >= NEED && y0 - e.clientY > ui.stage.clientHeight * .3 && now - t0 < 220) { swipe = clamp((y0 - e.clientY) / ((now - t0) || 1) * 1.2, .6, 1.6); go(); return; } // 猛地往上一甩＝抛
+        if (shakes >= NEED && y0 - e.clientY > ui.stage.clientHeight * .16 && now - t0 < 400) { swipe = clamp((y0 - e.clientY) / ((now - t0) || 1) * 1.2, .6, 1.6); go(); return; } // 往上一划＝抛
         if (Math.abs(dy) >= Math.abs(dx)) {
           mx += Math.abs(dy); dragY = clamp(dragY + dy / ui.stage.clientHeight * 1.6, -.2, .26); tgtY = -dragY;
           const dir = Math.sign(dy);

@@ -319,8 +319,29 @@ const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload
 const pix = img => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
+// 2.0：测试用开关（网址加 ?sim=nofloat / nohalf / nowebgl / nofont，可以用逗号连写），用来在任何手机上看降级效果
+const SIM_FLAGS = (window.__wxgSim) || {};
+// 能力检测结果（自检面板、交接说明里用）
+export const CAPS = { webgl2: false, sim: 'off', floatLinear: false, gpu: '', maxTex: 0, notes: [] };
+window.__wxgCaps = CAPS;
+
 export async function createSpirit(host) {
-  const R = new THREE.WebGLRenderer({ antialias: true });
+  // 2.0：WebGL2 不可用时给出明确原因，而不是让整页卡在“载入中”
+  if (SIM_FLAGS.nowebgl) throw Object.assign(new Error('（测试开关）模拟这台手机没有 WebGL2'), { code: 'nowebgl' });
+  let R;
+  try { R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false }); }
+  catch (e) { throw Object.assign(new Error('这台手机的浏览器打不开 3D 画面（WebGL2）：' + (e && e.message || e)), { code: 'nowebgl' }); }
+  const gl = R.getContext();
+  CAPS.webgl2 = true; CAPS.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  try { const di = gl.getExtension('WEBGL_debug_renderer_info'); CAPS.gpu = String(di ? gl.getParameter(di.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 80); } catch (e) { }
+  CAPS.floatLinear = !!gl.getExtension('OES_texture_float_linear');
+  // 粒子模拟要往浮点纹理里写：能用 32 位就用，不行退 16 位（苹果、部分华为 Mali 只支持这个），都不行就关掉 GPU 粒子
+  const rtOK = type => { const rt = new THREE.WebGLRenderTarget(4, 4, { type, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+    let ok = false; try { R.setRenderTarget(rt); R.clear(); ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; } catch (e) { } R.setRenderTarget(null); rt.dispose(); return ok; };
+  const SIMT = !SIM_FLAGS.nofloat && gl.getExtension('EXT_color_buffer_float') && rtOK(THREE.FloatType) ? THREE.FloatType
+    : !SIM_FLAGS.nohalf && (gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float')) && rtOK(THREE.HalfFloatType) ? THREE.HalfFloatType : null;
+  CAPS.sim = SIMT === THREE.FloatType ? 'float32' : SIMT === THREE.HalfFloatType ? 'half16' : 'off';
+  let gpuOn = !!SIMT;
   R.setPixelRatio(Math.min(2, devicePixelRatio));
   R.outputColorSpace = THREE.LinearSRGBColorSpace;
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1; // 只作用于 3D 道具（标准材质），场景浮雕和粒子是自定义着色器、不受影响
@@ -331,11 +352,15 @@ export async function createSpirit(host) {
   cam.position.set(0, 0, CAMD);
 
   // ── 模拟 ──
-  const mkRT = () => new THREE.WebGLRenderTarget(SIM, SIM, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+  const mkRT = () => new THREE.WebGLRenderTarget(gpuOn ? SIM : 1, gpuOn ? SIM : 1, { type: SIMT || THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
   let pA = mkRT(), pB = mkRT(), vA = mkRT(), vB = mkRT();
   const dTex = (arr, w, h) => { const t = new THREE.DataTexture(arr, w, h, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
-  const trailArr = new Float32Array(H * 4), trailTex = dTex(trailArr, H, 1);
+  // 2.0：尾巴轨迹要线性插值采样。32 位浮点纹理线性过滤要 OES_texture_float_linear，苹果手机没有 → 采到全黑、灵粒散架/频闪。
+  // 没有这个扩展时改用 16 位浮点（WebGL2 里 16 位线性过滤是标配）
+  const trailArr = new Float32Array(H * 4), trailH = CAPS.floatLinear ? null : new Uint16Array(H * 4);
+  const trailTex = trailH ? (() => { const t = new THREE.DataTexture(trailH, H, 1, THREE.RGBAFormat, THREE.HalfFloatType); t.needsUpdate = true; return t; })() : dTex(trailArr, H, 1);
   trailTex.magFilter = trailTex.minFilter = THREE.LinearFilter;
+  const trailSync = () => { if (trailH) for (let i = 0; i < trailArr.length; i++) trailH[i] = THREE.DataUtils.toHalfFloat(trailArr[i]); trailTex.needsUpdate = true; };
   const shapeP = new Float32Array(N * 4), shapeN = new Float32Array(N * 4);
   const shapePT = dTex(shapeP, SIM, SIM), shapeNT = dTex(shapeN, SIM, SIM);
   const em = Array.from({ length: NE }, () => new THREE.Vector4()), emP = Array.from({ length: NE }, () => new THREE.Vector4()), emV = Array.from({ length: NE }, () => V3());
@@ -361,8 +386,8 @@ export async function createSpirit(host) {
     const t = dTex(p0, SIM, SIM), z = dTex(new Float32Array(N * 4), SIM, SIM);
     const cp = new THREE.ShaderMaterial({ uniforms: { t: { value: t } }, vertexShader: vs, fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }' });
     quad.material = cp;
-    for (const rt of [pA, pB]) { R.setRenderTarget(rt); R.render(simScene, simCam); }
-    cp.uniforms.t.value = z; for (const rt of [vA, vB]) { R.setRenderTarget(rt); R.render(simScene, simCam); }
+    if (gpuOn) { for (const rt of [pA, pB]) { R.setRenderTarget(rt); R.render(simScene, simCam); }
+    cp.uniforms.t.value = z; for (const rt of [vA, vB]) { R.setRenderTarget(rt); R.render(simScene, simCam); } }
     R.setRenderTarget(null); quad.material = velMat; cp.dispose(); t.dispose(); z.dispose();
   }
 
@@ -378,6 +403,10 @@ export async function createSpirit(host) {
   };
   const points = new THREE.Points(pg, new THREE.ShaderMaterial({ uniforms: PU, vertexShader: PT_VERT, fragmentShader: PT_FRAG, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending }));
   points.frustumCulled = false; points.renderOrder = 3; S.add(points);
+  // 2.0：GPU 粒子不可用时的替身：一团跟着灵粒头部走的柔光（DOM），引导作用还在
+  const fbGlow = document.createElement('div'); fbGlow.className = 'spiritFb'; host.appendChild(fbGlow);
+  function gpuOff(why) { if (!gpuOn && points.visible === false) return; gpuOn = false; points.visible = false; fbGlow.classList.add('on'); CAPS.sim = 'off'; CAPS.notes.push(why); console.warn('[问心阁] 关掉 GPU 粒子：' + why); }
+  if (!gpuOn) gpuOff('这台手机不支持往浮点纹理里写');
 
   // ── 浮雕场景 ──
   const LT = { uL: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, .1, 0)) }, uLC: { value: [0, 1, 2, 3].map(() => new THREE.Color(1, .7, .4)) } };
@@ -464,7 +493,7 @@ export async function createSpirit(host) {
 
   // 中堂门名层：src = 三层打包图（字/雾/细节，上下叠），v0..v1 = 图上竖向范围；doors=[[u,v,相位,星光]]
   function glow(src, cfg) {
-    return new Promise(ok => new THREE.TextureLoader().load(src, t => {
+    return new Promise(ok => new THREE.TextureLoader().load(src, t => {  // 2.0：失败时见下方 onError，返回一个什么都不做的空层
       t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
       const pad = .03, a = 1 - cfg.v1 - pad, b = 1 - cfg.v0 + pad;
       const gg = new THREE.PlaneGeometry(1, 1, 200, 60); const uv = gg.attributes.uv;
@@ -488,12 +517,15 @@ export async function createSpirit(host) {
         emph(list) { eAim = list.slice(); },
         remove(fade = .6) { aim = 0; rate = 1 / Math.max(.05, fade); setTimeout(() => { onFrame.delete(f); S.remove(m); gg.dispose(); m.material.dispose(); t.dispose(); }, fade * 1000 / TS + 120); },
       });
-    }));
+    }, undefined, () => { console.warn('[问心阁] 门名层没载到', src); ok({ u: {}, mesh: null, set alpha(v) { }, emph() { }, remove() { } }); }));
   }
 
   // ── 场景 ──
   const tl = new THREE.TextureLoader();
-  const tex = src => new Promise(ok => tl.load(src, t => { t.colorSpace = THREE.NoColorSpace; ok(t); }));
+  // 2.0：图片加载失败或卡住（弱网），15 秒后用一张占位图顶上，流程不会停
+  const blankTex = () => { const t = new THREE.DataTexture(new Uint8Array([8, 6, 10, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; };
+  const tex = src => new Promise(ok => { let done = false; const fin = t => { if (done) return; done = true; t.colorSpace = THREE.NoColorSpace; ok(t); };
+    tl.load(src, fin, undefined, e => { console.warn('[问心阁] 图片没载到', src); fin(blankTex()); }); setTimeout(() => { if (!done) console.warn('[问心阁] 图片超时', src); fin(blankTex()); }, 15000); });
   let sc = null; // {iw, ih, PW, depth:{w,h,data}}
   const held = new Set();
   const drop = t => { if (t && !held.has(t)) t.dispose(); };
@@ -501,7 +533,7 @@ export async function createSpirit(host) {
   let sceneTok = 0;
   async function setScene(cfg, o = {}) {
     const tk = ++sceneTok;
-    const [img, dImg] = await Promise.all([tex(cfg.img), loadImg(cfg.depth)]);
+    const [img, dImg] = await Promise.all([tex(cfg.img), loadImg(cfg.depth).catch(() => { const c = document.createElement('canvas'); c.width = c.height = 4; return c; })]);
     const dT = await tex(cfg.depth);
     if (tk !== sceneTok) { img.dispose(); dT.dispose(); return; }
     const dp = pix(dImg);
@@ -613,7 +645,10 @@ export async function createSpirit(host) {
     gBase.g += (g - gBase.g) * .0009; gBase.b += (b - gBase.b) * .0009;
     look.tx = Math.max(-1.25, Math.min(1.25, (g - gBase.g) / 11)); look.ty = Math.max(-1.1, Math.min(1.1, (b - gBase.b) / 13));
   });
-  const askGyro = () => { removeEventListener('touchend', askGyro); const D = window.DeviceOrientationEvent; if (D && typeof D.requestPermission === 'function') { GY.perm = '请求中'; D.requestPermission().then(r => GY.perm = r === 'granted' ? '已允许' : '被拒绝（' + r + '）').catch(e => { GY.perm = '请求失败'; GY.err = String(e && e.message || e).slice(0, 80); }); } };
+  // 2.0：苹果要在点按里同时请求"方向"和"加速度"两项授权，掷圣杯的摇一摇靠加速度
+  const askPerm = (Ev, set) => { if (Ev && typeof Ev.requestPermission === 'function') { set('请求中'); try { Ev.requestPermission().then(r => set(r === 'granted' ? '已允许' : '被拒绝（' + r + '）')).catch(e => { set('请求失败'); GY.err = String(e && e.message || e).slice(0, 80); }); } catch (e) { set('请求失败'); } } };
+  const askGyro = () => { removeEventListener('touchend', askGyro); askPerm(window.DeviceOrientationEvent, v => GY.perm = v); askPerm(window.DeviceMotionEvent, v => window.__wxgMotion = v); };
+  window.__wxgAskMotion = () => new Promise(res => { const D = window.DeviceMotionEvent; if (!D || typeof D.requestPermission !== 'function') return res(!!D); try { D.requestPermission().then(r => { window.__wxgMotion = r === 'granted' ? '已允许' : '被拒绝（' + r + '）'; res(r === 'granted'); }).catch(() => { window.__wxgMotion = '请求失败'; res(false); }); } catch (e) { res(false); } });
   addEventListener('touchend', askGyro);
   const tapListeners = new Set(); let lookLock = false;
   function tapOr(sec) { return new Promise(res => { let done = false; const f = () => { if (done) return; done = true; tapListeners.delete(f); res('tap'); }; tapListeners.add(f); wait(sec).then(() => { if (!done) { done = true; tapListeners.delete(f); res('auto'); } }); }); }
@@ -642,7 +677,16 @@ export async function createSpirit(host) {
   // ── 主循环 ──
   let last = performance.now(), heartT = 0;
   const _a = V3(), _n = V3();
+  let frameErr = 0;
   function frame(now) {
+    // 2.0：先排好下一帧。原来出一次错，循环就永远停了，所有等待（补间、点击）都不再往下走 → 整个页面"卡住"
+    requestAnimationFrame(frame);
+    try { frameBody(now); } catch (e) {
+      frameErr++; if (frameErr < 4) console.error('[问心阁] 帧循环出错', e);
+      if (frameErr === 3 && gpuOn) gpuOff('帧循环连续出错：' + (e && e.message || e));
+    }
+  }
+  function frameBody(now) {
     const rdt = Math.min(.05, (now - last) / 1000) * TS; last = now;
     let rem = rdt;
     if (sc) while (rem > 1e-5) {
@@ -660,8 +704,7 @@ export async function createSpirit(host) {
       head.p.addScaledVector(head.v, dt);
       histAcc += dt;
       while (histAcc >= 1 / 90) { histAcc -= 1 / 90; hist.pop(); hist.unshift(head.p.clone()); }
-      for (let i = 0; i < H; i++) trailArr.set([hist[i].x, hist[i].y, hist[i].z, 1], i * 4);
-      trailTex.needsUpdate = true;
+      if (gpuOn && rem < 1e-5) { for (let i = 0; i < H; i++) trailArr.set([hist[i].x, hist[i].y, hist[i].z, 1], i * 4); trailSync(); } // 每帧只在最后一个子步更新一次
       // 头停住了：轨迹总长很短 → 身体盘起来
       { let pl = 0; const nu = Math.min(H - 1, Math.ceil(H * U.uLen.value)); for (let i = 1; i <= nu; i++) pl += hist[i].distanceTo(hist[i - 1]);
         const it = 1 - Math.min(1, Math.max(0, (pl - .05) / .17)); U.uIdle.value += (it - U.uIdle.value) * Math.min(1, dt * 1.6); }
@@ -675,11 +718,13 @@ export async function createSpirit(host) {
       if (shapeDirty) { shapePT.needsUpdate = true; shapeNT.needsUpdate = true; shapeDirty = false; }
       // 模拟两步
       U.uTime.value = clock; U.uDt.value = dt;
-      U.uPos.value = pA.texture; U.uVel.value = vA.texture;
-      quad.material = velMat; R.setRenderTarget(vB); R.render(simScene, simCam);
-      U.uVel.value = vB.texture; quad.material = posMat; R.setRenderTarget(pB); R.render(simScene, simCam);
-      R.setRenderTarget(null);
-      [pA, pB] = [pB, pA]; [vA, vB] = [vB, vA];
+      if (gpuOn) {
+        U.uPos.value = pA.texture; U.uVel.value = vA.texture;
+        quad.material = velMat; R.setRenderTarget(vB); R.render(simScene, simCam);
+        U.uVel.value = vB.texture; quad.material = posMat; R.setRenderTarget(pB); R.render(simScene, simCam);
+        R.setRenderTarget(null);
+        [pA, pB] = [pB, pA]; [vA, vB] = [vB, vA];
+      }
       U.uReset.value = 0;
     }
     if (sc) {
@@ -705,8 +750,8 @@ export async function createSpirit(host) {
       R.render(S, cam);
       if (mirrors.size && (++mirN % 3 === 0)) mirrors.forEach(c => { if (!c.isConnected) { mirrors.delete(c); return; } const g = c.getContext('2d'); g.drawImage(R.domElement, 0, 0, c.width, c.height); });
       if (hintP) { const q = project(hintP); hintEl.style.transform = `translate(${q.x}px,${q.y}px)`; }
+      if (!gpuOn) { const q = project(head.p); fbGlow.style.transform = `translate(${q.x}px,${q.y}px)`; fbGlow.style.opacity = Math.min(1, PU.uBodyA.value * 1.4 * (1 - U.uForm.value * .6)).toFixed(2); fbGlow.style.setProperty('--c', '#' + PU.uC1.value.getHexString()); }
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   let focusP = null;
@@ -753,7 +798,8 @@ export async function createSpirit(host) {
     setImage, viewTo, view, props, rig, lightLook, catcher, key, rim, hemi, warm, renderer: R, scene: S, onFrame,
     shake(a) { shakeA = Math.max(shakeA, a); }, set dim(v) { RD.value = v; }, get dim() { return RD.value; }, set blur(v) { RB.value = v; }, get blur() { return RB.value; },
     mirror(c) { mirrors.add(c); return () => mirrors.delete(c); },
-    _probe() { const b = new Float32Array(SIM * 4 * 4); const r = []; for (const rt of [pA, vA]) { R.readRenderTargetPixels(rt, 0, 0, SIM, 4, b); let bad = 0, mx = 0; for (let i = 0; i < b.length; i += 4) { const m = Math.abs(b[i]) + Math.abs(b[i + 1]) + Math.abs(b[i + 2]); if (!(m < 1e6)) bad++; else mx = Math.max(mx, m); } r.push(bad, +mx.toFixed(2)); } return r; },
+    caps: CAPS,
+    _probe() { if (!gpuOn || SIMT !== THREE.FloatType) return ['sim', CAPS.sim]; const b = new Float32Array(SIM * 4 * 4); const r = []; for (const rt of [pA, vA]) { R.readRenderTargetPixels(rt, 0, 0, SIM, 4, b); let bad = 0, mx = 0; for (let i = 0; i < b.length; i += 4) { const m = Math.abs(b[i]) + Math.abs(b[i + 1]) + Math.abs(b[i + 2]); if (!(m < 1e6)) bad++; else mx = Math.max(mx, m); } r.push(bad, +mx.toFixed(2)); } return r; },
     gyroInfo() { return { ...GY, live: clock - gyroOn < 1.5 }; },
     set lookLock(v) { lookLock = v; if (v) drag = null; }, set lookK(v) { lookK = v; }, get sc() { return sc; },
     stopAll() { tweens.clear(); waits.clear(); tapListeners.clear(); hint(null); shape(null); U.uForm.value = 0; for (let i = 0; i < NE; i++) emit(i, null, V3()); Object.keys(mod).forEach(k => delete mod[k]); focusP = null; },

@@ -1,11 +1,11 @@
 /* ── 面板公共 ── */
 .pnl{position:absolute;left:5%;right:5%;top:55%;height:23%;min-height:150px;pointer-events:none;opacity:0}
 .pnl.in{opacity:1}
-.pnl .inner{position:absolute;inset:0}
+.pnl .inner{position:absolute;/*fb*/top:0;right:0;bottom:0;left:0;inset:0}
 .pnl.in .inner{animation:hover 6s ease-in-out infinite}
 @keyframes hover{50%{transform:translateY(-3px)}}
-.pnl svg.deco{position:absolute;inset:0;overflow:visible;pointer-events:none}
-.pnl .bg,.pnl .fx{position:absolute;inset:0;pointer-events:none}
+.pnl svg.deco{position:absolute;/*fb*/top:0;right:0;bottom:0;left:0;inset:0;overflow:visible;pointer-events:none}
+.pnl .bg,.pnl .fx{position:absolute;/*fb*/top:0;right:0;bottom:0;left:0;inset:0;pointer-events:none}
 .pnl .fx{overflow:hidden}
 .pnl .nm{position:absolute;left:20px;top:12px;font-size:14px;letter-spacing:4px;color:var(--c2);text-shadow:0 0 8px var(--c);z-index:2}
 .pnl .tx{position:absolute;left:24px;right:24px;top:54px;bottom:20px;font-size:16px;line-height:1.75;color:#fbf6ea;letter-spacing:.5px;text-shadow:0 0 8px rgba(0,0,0,.9)}
@@ -27,7 +27,7 @@
 @keyframes breath{50%{transform:scale(1.05);opacity:.65}}
 
 /* 大殿 · 佛光莲台：暖金、半透 */
-.pLo .bg{border-radius:14px;background:linear-gradient(180deg,rgba(40,24,6,.42),rgba(16,9,3,.6)),radial-gradient(70% 60% at 50% 0,color-mix(in srgb,var(--c) 26%,transparent),transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.pLo .bg{border-radius:14px;/*fb*/background:linear-gradient(180deg,rgba(40,24,6,.42),rgba(16,9,3,.6)),radial-gradient(70% 60% at 50% 0,var(--c),transparent);background:linear-gradient(180deg,rgba(40,24,6,.42),rgba(16,9,3,.6)),radial-gradient(70% 60% at 50% 0,color-mix(in srgb,var(--c) 26%,transparent),transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .pLo .nm{left:36px;top:12px}
 .pLo .pet{opacity:.45;animation:pet 3.6s ease-in-out infinite}
 @keyframes pet{50%{opacity:1}}
@@ -39,7 +39,7 @@
 .pLu .bg{clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
   background:linear-gradient(180deg,rgba(30,14,4,.45),rgba(14,7,2,.64));backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .pLu .fx{clip-path:inherit}
-.pLu .fx::before{content:"";position:absolute;inset:-50%;background:radial-gradient(circle at 30% 45%,color-mix(in srgb,var(--c) 12%,transparent),transparent 28%),radial-gradient(circle at 72% 60%,rgba(0,0,0,.35),transparent 30%);animation:ink 16s ease-in-out infinite alternate}
+.pLu .fx::before{content:"";position:absolute;/*fb*/top:-50%;right:-50%;bottom:-50%;left:-50%;inset:-50%;/*fb*/background:radial-gradient(circle at 30% 45%,var(--c),transparent 28%),radial-gradient(circle at 72% 60%,rgba(0,0,0,.35),transparent 30%);background:radial-gradient(circle at 30% 45%,color-mix(in srgb,var(--c) 12%,transparent),transparent 28%),radial-gradient(circle at 72% 60%,rgba(0,0,0,.35),transparent 30%);animation:ink 16s ease-in-out infinite alternate}
 @keyframes ink{to{transform:translate(9%,-6%) rotate(10deg)}}
 .pLu .nm{left:22px;top:14px}
 .pLu .nm::after{content:"";display:block;height:2px;margin-top:3px;width:70px;background:linear-gradient(90deg,var(--c),transparent);border-radius:2px;filter:blur(.4px)}
@@ -52,7 +52,7 @@
 @keyframes luIn{0%{opacity:0;filter:blur(10px);transform:translateY(10px)}100%{opacity:1}}
 
 /* 妈祖庙 · 海潮灯语：朱红、海光 */
-.pWa .bg{border-radius:12px;background:linear-gradient(180deg,rgba(36,6,4,.42),rgba(20,4,3,.62)),radial-gradient(90% 60% at 50% 110%,color-mix(in srgb,var(--c) 30%,transparent),transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.pWa .bg{border-radius:12px;/*fb*/background:linear-gradient(180deg,rgba(36,6,4,.42),rgba(20,4,3,.62)),radial-gradient(90% 60% at 50% 110%,var(--c),transparent);background:linear-gradient(180deg,rgba(36,6,4,.42),rgba(20,4,3,.62)),radial-gradient(90% 60% at 50% 110%,color-mix(in srgb,var(--c) 30%,transparent),transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .pWa .nm{left:20px;top:14px;padding:2px 16px 2px 10px;background:linear-gradient(90deg,rgba(200,40,20,.55),rgba(200,40,20,.15));clip-path:polygon(0 0,100% 0,92% 50%,100% 100%,0 100%);text-shadow:0 0 6px #000}
 .pWa .drift{animation:drift 7s ease-in-out infinite alternate}
 @keyframes drift{to{transform:translateX(5px)}}
@@ -66,7 +66,7 @@
 @keyframes waIn{0%{opacity:0;transform:translateY(16px);filter:blur(6px)}100%{opacity:1}}
 
 /* 星殿 · 星轨法阵 */
-.pD .bg{clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);
+.pD .bg{clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);/*fb*/background:linear-gradient(180deg,rgba(4,8,20,.38),rgba(4,8,20,.66)),radial-gradient(80% 100% at 50% 0,var(--c),transparent);
   background:linear-gradient(180deg,rgba(4,8,20,.38),rgba(4,8,20,.66)),radial-gradient(80% 100% at 50% 0,color-mix(in srgb,var(--c) 22%,transparent),transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .pD .nm{left:18px;top:12px;font-size:13px;letter-spacing:5px}
 .pD .nm::after{content:"";display:inline-block;width:40px;height:1px;background:linear-gradient(90deg,var(--c),transparent);vertical-align:middle;margin-left:8px}

@@ -91,7 +91,6 @@ export async function read(res, topic, o = {}) {
     <p>${esc((n % 2 ? C.odd : C.even).replace('{n}', n))}</p>
     <h5>看笔</h5>${hand.map(h => `<p>${esc(h)}</p>`).join('')}
     <h5>断</h5><p>${esc(C.topic[topic?.k] || C.topic['心事'])}</p>
-    <div class="poem" style="margin-top:1em">${esc(pick(C.gatha))}</div>
     <span class="seal">相馆 · 测字</span>`;
   // 拆开的几段，给相馆"八字 + 测字"合成一张帖用
   const sec = {
@@ -100,5 +99,5 @@ export async function read(res, topic, o = {}) {
     hand: hand.map(h => `<p>${esc(h)}</p>`).join(''),
     close: C.topic[topic?.k] || C.topic['心事'],
   };
-  return { ch, html, open, sure: r.conf > .25, an, sec };
+  return { ch, html, open, sure: r.conf > .25, an, sec, n };
 }
