@@ -1,6 +1,6 @@
 {
   "name": "wenxinge",
-  "version": "2.4.0",
+  "version": "2.4.3",
   "private": true,
   "type": "module",
   "scripts": { "build": "node tools/build.mjs" },

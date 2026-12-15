@@ -20,6 +20,6 @@ await build({
   target: ['chrome64', 'safari15', 'firefox68'], // 苹果需 iOS 15+（WebGL2 本来就要 15+）
   supported: { 'dynamic-import': true },
   plugins: [lazy],
-  banner: { js: '/* 问心阁 2.4.0 · 由 tools/build.mjs 从 js/ 打包，别直接改这个文件 */' },
+  banner: { js: '/* 问心阁 2.4.3 · 由 tools/build.mjs 从 js/ 打包，别直接改这个文件 */' },
   logLevel: 'info',
 });

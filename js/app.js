@@ -945,6 +945,12 @@ function bazi(b) {
 }
 
 // 命帖：真太阳时 + 四柱
+// 起运：从出生那天算起，过多久交第一步大运（不是从今天算）
+function yunLine(yun) {
+  const Y = yun.getStartYear(), M = yun.getStartMonth(), D = yun.getStartDay(), st = yun.getStartSolar();
+  const span = `${Y ? Y + '年' : ''}${M ? M + '个月' : ''}${D ? D + '天' : ''}` || '不到一天';
+  return `出生后${span}起运，${st.getYear()}年${st.getMonth()}月交第一步大运，往后每十年换一步`;
+}
 function mingHtml(z, b) {
   const dst = b.tz === 'Asia/Shanghai' && z.utc.offset !== 480;
   const calc = b.unk ? `出生时辰不详：只排年、月、日三柱，时柱空着，不编造。`
@@ -953,7 +959,7 @@ function mingHtml(z, b) {
     <div class="pillars">${z.cols.map((c, i) => `<div class="pl"><small>${c[0]}</small><div class="gz" data-i="${i}">${[...c[1]].map(ch => `<span style="color:${WXC[WXG[ch]] || 'inherit'}">${ch}</span>`).join('<br>')}</div><small>${esc(c[2])}</small><small>${esc(c[3])}</small></div>`).join('')}</div>
     <div class="wx">${Object.entries(z.cnt).map(([k2, n]) => `<span style="color:${WXC[k2]}">${k2} ${n}</span>`).join('')}</div>
     <p style="text-align:center">日主 <b>${z.dm}${z.dEl}</b> · ${z.strong === '旺' ? '偏旺' : z.strong === '弱' ? '偏弱' : '近中和'}${Object.entries(z.cnt).filter(x => !x[1]).map(x => ' · 缺' + x[0]).join('')} · 喜用 <b>${z.xi}</b></p>
-    <p style="font-size:.84em;text-align:center;opacity:.85">${esc(z.yun.getStartYear() + '年' + z.yun.getStartMonth() + '月' + z.yun.getStartDay() + '天后起运')}<br>大运：${esc(z.dys.join('、'))}</p>
+    <p style="font-size:.84em;text-align:center;opacity:.85">${esc(yunLine(z.yun))}<br>大运（括号里是交运年份）：${esc(z.dys.join('、'))}</p>
     <div class="calc">${calc}<br>年柱以立春交节为界，月柱以十二节为界，交节时刻按天文历算到分钟。</div>`;
 }
 // 2.1 相馆的帖：上一张命帖（四柱、十神、纳音、五行、大运），下一张测字 + 白话
@@ -1152,7 +1158,6 @@ function starHtml(ch, topic, cards, knot, b, feel) {
     <h5>牌阵 · 三张大阿尔卡那</h5>${spread}<p class="src">牌义依韦特体系（Rider-Waite）。</p>
     <div class="divi"></div>
     ${baihua({ topic, feel, knot, dir, lead, signs })}
-    <div class="poem" style="margin-top:1em">${esc(pick(X.close))}</div>
     <span class="seal">星殿 · 夜鹭</span>`;
 }
 // 星盘展示（完整流程和直达共用）
